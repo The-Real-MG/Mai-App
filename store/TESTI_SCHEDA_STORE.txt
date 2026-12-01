@@ -1,0 +1,16 @@
+SCHEDA GOOGLE PLAY - Mai App
+
+Nome app (max 30): Mai App
+Descrizione breve (max 80): Tieni traccia delle tue abitudini quotidiane, con serie e statistiche.
+Descrizione completa:
+- Crea abitudini periodiche: scegli giorni, momento della giornata, durata e obiettivo (es. 8 bicchieri d'acqua)
+- Spunta le abitudini ogni giorno e guarda la tua serie (streak) crescere
+- Barra settimanale con l'avanzamento di ogni giorno
+- Panoramica della settimana e statistiche degli ultimi 30 giorni
+- Tema chiaro e scuro, italiano e inglese
+- Funziona offline: nessun account, nessuna pubblicita', nessun dato inviato online
+Non effettua pagamenti e non raccoglie dati personali.
+Categoria: Salute e fitness / Produttivita'
+Email di contatto: [la tua e-mail]
+Informativa privacy (URL): https://[TUONOMEGITHUB].github.io/[NOME-REPOSITORY]/privacy.html
+Sicurezza dei dati: nessun dato raccolto o condiviso. Pubblicita': no. Pubblico: tutti.

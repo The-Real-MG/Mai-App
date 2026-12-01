@@ -200,7 +200,7 @@ fun ProfileScreen(vm: MainVM) {
         Spacer(Modifier.height(18.dp))
         OutlinedTextField(
             value = vm.userName,
-            onValueChange = { vm.setName(it.take(24)) },
+            onValueChange = { vm.updateName(it.take(24)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
@@ -232,15 +232,15 @@ fun SettingsScreen(vm: MainVM) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SettingRow(Ic.Moon, l("Theme", "Tema"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(l("Light", "Chiaro"), !vm.dark) { vm.setDark(false) }
-                    Chip(l("Dark", "Scuro"), vm.dark) { vm.setDark(true) }
+                    Chip(l("Light", "Chiaro"), !vm.dark) { vm.updateDark(false) }
+                    Chip(l("Dark", "Scuro"), vm.dark) { vm.updateDark(true) }
                 }
                 Spacer(Modifier.height(2.dp))
                 SettingRow(Ic.Globe, l("Language", "Lingua"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(l("System", "Sistema"), vm.lang == 0) { vm.setLang(0) }
-                    Chip("Italiano", vm.lang == 1) { vm.setLang(1) }
-                    Chip("English", vm.lang == 2) { vm.setLang(2) }
+                    Chip(l("System", "Sistema"), vm.lang == 0) { vm.updateLang(0) }
+                    Chip("Italiano", vm.lang == 1) { vm.updateLang(1) }
+                    Chip("English", vm.lang == 2) { vm.updateLang(2) }
                 }
             }
         }

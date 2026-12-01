@@ -191,17 +191,17 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         editorOpen = false
     }
 
-    fun setDark(v: Boolean) {
+    fun updateDark(v: Boolean) {
         dark = v
         sp.edit().putBoolean("dark", v).apply()
     }
 
-    fun setLang(v: Int) {
+    fun updateLang(v: Int) {
         lang = v
         sp.edit().putInt("lang", v).apply()
     }
 
-    fun setName(v: String) {
+    fun updateName(v: String) {
         userName = v
         sp.edit().putString("name", v).apply()
     }

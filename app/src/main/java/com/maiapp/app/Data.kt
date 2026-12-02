@@ -2,6 +2,7 @@ package com.maiapp.app
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -29,8 +30,12 @@ data class Habit(
     val target: Int,
     val days: Int,
     val created: Long,
-    val log: Map<Long, Int> = emptyMap()
+    val log: Map<Long, Int> = emptyMap(),
+    val timer: Boolean = false
 )
+
+/** Il timer e' attivo solo per abitudini semplici (obiettivo 1) con una durata. */
+val Habit.useTimer: Boolean get() = timer && target == 1 && minutes > 0
 
 fun Habit.count(day: Long): Int = log[day] ?: 0
 fun Habit.isDone(day: Long): Boolean = count(day) >= target
@@ -95,7 +100,7 @@ private fun Habit.toJson(): JSONObject {
     return JSONObject()
         .put("id", id).put("name", name).put("icon", icon).put("color", color)
         .put("minutes", minutes).put("slot", slot).put("target", target)
-        .put("days", days).put("created", created).put("log", lo)
+        .put("days", days).put("created", created).put("log", lo).put("timer", timer)
 }
 
 private fun habitFrom(o: JSONObject): Habit {
@@ -118,8 +123,21 @@ private fun habitFrom(o: JSONObject): Habit {
         target = o.optInt("target", 1).coerceAtLeast(1),
         days = o.optInt("days", 127),
         created = o.optLong("created", LocalDate.now().toEpochDay()),
-        log = m
+        log = m,
+        timer = o.optBoolean("timer", false)
     )
+}
+
+/** Legge le abitudini salvate (usata anche dal ricevitore dei promemoria). */
+fun loadHabits(sp: SharedPreferences): List<Habit> {
+    val out = ArrayList<Habit>()
+    try {
+        val arr = JSONArray(sp.getString("habits", "[]") ?: "[]")
+        for (i in 0 until arr.length()) out.add(habitFrom(arr.getJSONObject(i)))
+    } catch (e: Exception) {
+        out.clear()
+    }
+    return out
 }
 
 class MainVM(app: Application) : AndroidViewModel(app) {
@@ -136,13 +154,22 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var tab by mutableIntStateOf(0)
     var editorOpen by mutableStateOf(false)
     var editing by mutableStateOf<Habit?>(null)
+    var notif by mutableStateOf(sp.getBoolean("notif", true))
+
+    // Timer di completamento (un solo timer alla volta)
+    var timerHabit by mutableLongStateOf(sp.getLong("t_habit", -1L))
+    var timerDay by mutableLongStateOf(sp.getLong("t_day", 0L))
+    var timerEnd by mutableLongStateOf(sp.getLong("t_end", 0L))
+    var timerPausedLeft by mutableLongStateOf(sp.getLong("t_left", 0L))
+    var timerRunning by mutableStateOf(sp.getBoolean("t_run", false))
+    var timerDialog by mutableStateOf(false)
+    var tick by mutableLongStateOf(System.currentTimeMillis())
 
     init {
-        try {
-            val arr = JSONArray(sp.getString("habits", "[]") ?: "[]")
-            for (i in 0 until arr.length()) habits.add(habitFrom(arr.getJSONObject(i)))
-        } catch (e: Exception) {
-            habits.clear()
+        habits.addAll(loadHabits(sp))
+        if (timerHabit != -1L && habits.none { it.id == timerHabit }) {
+            timerHabit = -1L
+            timerRunning = false
         }
     }
 
@@ -179,6 +206,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     fun delete(id: Long) {
         habits.removeAll { it.id == id }
+        if (timerHabit == id) timerClear()
         persist()
     }
 
@@ -206,7 +234,103 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         sp.edit().putString("name", v).apply()
     }
 
+    fun updateNotif(v: Boolean) {
+        notif = v
+        sp.edit().putBoolean("notif", v).apply()
+        val c = getApplication<Application>()
+        if (v) {
+            Reminders.createChannel(c)
+            Reminders.scheduleAll(c)
+        } else {
+            Reminders.cancelAll(c)
+        }
+    }
+
+    /** Segna l'abitudine come completata per quel giorno (obiettivo raggiunto). */
+    fun setDone(h: Habit, day: Long) {
+        val i = habits.indexOfFirst { it.id == h.id }
+        if (i < 0) return
+        val nl = HashMap(habits[i].log)
+        nl[day] = habits[i].target
+        habits[i] = habits[i].copy(log = nl)
+        persist()
+    }
+
+    /** Tocco sul segno di spunta: apre il timer se l'abitudine lo usa, altrimenti spunta/toglie. */
+    fun onCheck(h: Habit, day: Long) {
+        if (day > today()) return
+        if (!h.isDone(day) && h.useTimer && day == today()) {
+            if (timerHabit != h.id || timerDay != day) {
+                timerHabit = h.id
+                timerDay = day
+                timerRunning = false
+                timerPausedLeft = h.minutes * 60_000L
+                saveTimer()
+            }
+            timerDialog = true
+        } else {
+            toggle(h, day)
+        }
+    }
+
+    private fun saveTimer() {
+        sp.edit().putLong("t_habit", timerHabit).putLong("t_day", timerDay).putLong("t_end", timerEnd)
+            .putLong("t_left", timerPausedLeft).putBoolean("t_run", timerRunning).apply()
+    }
+
+    fun timerHabitObj(): Habit? = habits.firstOrNull { it.id == timerHabit }
+
+    fun timerLeft(): Long = if (timerRunning) maxOf(0L, timerEnd - tick) else timerPausedLeft
+
+    fun timerStart() {
+        tick = System.currentTimeMillis()
+        timerEnd = tick + timerPausedLeft
+        timerRunning = true
+        saveTimer()
+    }
+
+    fun timerPause() {
+        tick = System.currentTimeMillis()
+        timerPausedLeft = maxOf(0L, timerEnd - tick)
+        timerRunning = false
+        saveTimer()
+    }
+
+    fun timerReset() {
+        val h = timerHabitObj() ?: return
+        timerRunning = false
+        timerPausedLeft = h.minutes * 60_000L
+        saveTimer()
+    }
+
+    /** Timer finito oppure "Skip Timer": l'abitudine risulta completata. */
+    fun timerFinish() {
+        val h = timerHabitObj()
+        if (h != null && !h.isDone(timerDay)) setDone(h, timerDay)
+        timerClear()
+    }
+
+    fun timerClear() {
+        timerHabit = -1L
+        timerRunning = false
+        timerPausedLeft = 0L
+        timerDialog = false
+        saveTimer()
+    }
+
+    fun timerClose() {
+        timerDialog = false
+    }
+
+    /** Chiamata di continuo mentre il timer gira: aggiorna l'ora e lo chiude se e' finito. */
+    fun timerCheck() {
+        if (!timerRunning) return
+        tick = System.currentTimeMillis()
+        if (timerEnd <= tick) timerFinish()
+    }
+
     fun resetAll() {
+        timerClear()
         habits.clear()
         userName = ""
         sp.edit().remove("habits").remove("name").apply()

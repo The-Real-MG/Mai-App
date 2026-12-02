@@ -61,6 +61,7 @@ fun EditorScreen(vm: MainVM) {
     var slot by remember { mutableIntStateOf(h0?.slot ?: 0) }
     var target by remember { mutableIntStateOf(h0?.target ?: 1) }
     var days by remember { mutableIntStateOf(h0?.days ?: 127) }
+    var timer by remember { mutableStateOf(h0?.timer ?: false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val canSave = name.isNotBlank() && days != 0
     val habitColor = HabitColors[color.coerceIn(0, HabitColors.size - 1)]
@@ -174,6 +175,32 @@ fun EditorScreen(vm: MainVM) {
                 )
             )
 
+            SectionLabel("Timer")
+            val timerOk = target == 1 && minutes > 0
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIcon(Ic.Timer, pal.muted, 22.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Tx(l("Complete with a timer", "Completa con timer"), 16.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Tx(
+                        if (timerOk) l(
+                            "Tapping the check starts a countdown of the set duration. Skip Timer marks it done right away.",
+                            "Toccando la spunta parte il conto alla rovescia della durata impostata. Skip Timer la segna subito come completata."
+                        ) else l(
+                            "Needs a duration above 0 and a daily goal of 1.",
+                            "Richiede una durata maggiore di 0 e obiettivo giornaliero 1."
+                        ),
+                        12.sp, color = pal.muted
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                AppSwitch(timer && timerOk, timerOk) { timer = it }
+            }
+
             if (h0 != null) {
                 Spacer(Modifier.height(18.dp))
                 OutlinedButton(
@@ -204,7 +231,8 @@ fun EditorScreen(vm: MainVM) {
                             name = name.trim(), icon = icon, color = color, minutes = minutes,
                             slot = slot, target = target, days = days,
                             created = h0?.created ?: LocalDate.now().toEpochDay(),
-                            log = h0?.log ?: emptyMap()
+                            log = h0?.log ?: emptyMap(),
+                            timer = timer && target == 1 && minutes > 0
                         )
                     )
                     vm.closeEditor()

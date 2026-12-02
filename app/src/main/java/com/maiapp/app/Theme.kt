@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -221,4 +223,28 @@ fun ScreenTitle(s: String) {
     Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.Center) {
         Tx(s, 28.sp, FontWeight.Bold)
     }
+}
+
+@Composable
+fun AppSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val pal = LocalPal.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = pal.onAccent,
+            checkedTrackColor = pal.accent,
+            checkedBorderColor = pal.accent,
+            uncheckedThumbColor = pal.muted,
+            uncheckedTrackColor = pal.track,
+            uncheckedBorderColor = pal.outline,
+            disabledCheckedTrackColor = pal.track,
+            disabledUncheckedTrackColor = pal.track,
+            disabledUncheckedBorderColor = pal.outline,
+            disabledCheckedThumbColor = pal.muted,
+            disabledUncheckedThumbColor = pal.outline,
+            disabledCheckedBorderColor = pal.outline
+        )
+    )
 }

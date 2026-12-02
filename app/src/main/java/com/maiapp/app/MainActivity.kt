@@ -1,6 +1,11 @@
 package com.maiapp.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color as AColor
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -67,8 +72,22 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val vm: MainVM by viewModels()
 
+    private val notifLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** Chiede il permesso per le notifiche (Android 13+) solo se serve. */
+    private fun requestNotif() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Reminders.createChannel(this)
+        if (vm.notif) Reminders.scheduleAll(this)
         setContent {
             val italian = when (vm.lang) {
                 1 -> true
@@ -84,14 +103,15 @@ class MainActivity : ComponentActivity() {
                 }
                 this@MainActivity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MaiTheme(vm.dark, italian) { Root(vm) }
+            MaiTheme(vm.dark, italian) { Root(vm) { requestNotif() } }
         }
     }
 }
 
 @Composable
-private fun Root(vm: MainVM) {
+private fun Root(vm: MainVM, requestNotif: () -> Unit) {
     val pal = LocalPal.current
+    LaunchedEffect(vm.introDone) { if (vm.introDone && vm.notif) requestNotif() }
     val bg by animateColorAsState(if (vm.introDone) pal.bg else Color.Black, tween(400), label = "bg")
     Box(Modifier.fillMaxSize().background(bg)) {
         if (!vm.introDone) {
@@ -100,7 +120,7 @@ private fun Root(vm: MainVM) {
             // L'app vera viene composta solo dopo l'intro, cosi' le sue animazioni partono ora.
             var shown by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { shown = true }
-            AnimatedVisibility(shown, enter = fadeIn(tween(400))) { MainScreen(vm) }
+            AnimatedVisibility(shown, enter = fadeIn(tween(400))) { MainScreen(vm, requestNotif) }
         }
     }
 }
@@ -148,12 +168,19 @@ private fun Intro(onDone: () -> Unit) {
 }
 
 @Composable
-private fun MainScreen(vm: MainVM) {
+private fun MainScreen(vm: MainVM, requestNotif: () -> Unit) {
     val pal = LocalPal.current
     val swoosh = CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)
 
     BackHandler(enabled = vm.editorOpen || vm.tab != 0) {
         if (vm.editorOpen) vm.closeEditor() else vm.tab = 0
+    }
+    // Fa avanzare il timer e lo chiude quando arriva a zero.
+    LaunchedEffect(vm.timerRunning) {
+        while (vm.timerRunning) {
+            vm.timerCheck()
+            delay(250)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(pal.bg)) {
@@ -172,7 +199,7 @@ private fun MainScreen(vm: MainVM) {
                         0 -> HomeScreen(vm)
                         1 -> StatsScreen(vm)
                         2 -> ProfileScreen(vm)
-                        else -> SettingsScreen(vm)
+                        else -> SettingsScreen(vm, requestNotif)
                     }
                 }
                 if (vm.tab == 0) {
@@ -197,6 +224,8 @@ private fun MainScreen(vm: MainVM) {
             enter = slideInVertically(tween(350, easing = swoosh)) { h -> h } + fadeIn(tween(250)),
             exit = slideOutVertically(tween(300)) { h -> h } + fadeOut(tween(200))
         ) { EditorScreen(vm) }
+
+        if (vm.timerDialog) TimerDialog(vm)
     }
 }
 

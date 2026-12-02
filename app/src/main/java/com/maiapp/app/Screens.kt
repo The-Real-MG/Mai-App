@@ -1,5 +1,10 @@
 package com.maiapp.app
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -218,9 +223,10 @@ fun ProfileScreen(vm: MainVM) {
 }
 
 @Composable
-fun SettingsScreen(vm: MainVM) {
+fun SettingsScreen(vm: MainVM, requestNotif: () -> Unit) {
     val pal = LocalPal.current
     var confirmReset by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -241,6 +247,44 @@ fun SettingsScreen(vm: MainVM) {
                     Chip(l("System", "Sistema"), vm.lang == 0) { vm.updateLang(0) }
                     Chip("Italiano", vm.lang == 1) { vm.updateLang(1) }
                     Chip("English", vm.lang == 2) { vm.updateLang(2) }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SurfaceCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppIcon(Ic.Bell, pal.muted, 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Tx(l("Reminders", "Promemoria"), 16.sp, modifier = Modifier.weight(1f))
+                    AppSwitch(vm.notif) { v ->
+                        vm.updateNotif(v)
+                        if (v) requestNotif()
+                    }
+                }
+                Tx(
+                    l(
+                        "If a habit isn't completed you get a reminder at 10:00 (morning), 17:00 (afternoon), 21:00 (evening) and 00:00 (night).",
+                        "Se un'abitudine non è completata ricevi un promemoria alle 10:00 (mattina), alle 17:00 (pomeriggio), alle 21:00 (sera) e a mezzanotte (notte)."
+                    ),
+                    13.sp, color = pal.muted
+                )
+                if (vm.notif && !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
+                    SettingRow(
+                        Ic.Info,
+                        l("Notifications are blocked in Android settings. Tap to open them.", "Le notifiche sono bloccate nelle impostazioni di Android. Tocca per aprirle."),
+                        tint = pal.negative, titleColor = pal.negative
+                    ) {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                        )
+                    }
                 }
             }
         }

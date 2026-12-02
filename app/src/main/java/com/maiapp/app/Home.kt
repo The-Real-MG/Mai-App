@@ -207,11 +207,14 @@ private fun HabitRow(vm: MainVM, h: Habit, day: Long, today: Long) {
     val color = HabitColors[h.color.coerceIn(0, HabitColors.size - 1)]
     val cnt = h.count(day)
     val done = h.isDone(day)
-    val subtitle = if (h.target > 1) {
+    val baseSubtitle = if (h.target > 1) {
         l("Progress: ", "Progresso: ") + "$cnt/${h.target}"
     } else {
         (if (h.minutes > 0) "${h.minutes} " + l("min", "minuti") + " | " else "") + slotName(h.slot)
     }
+    val timing = vm.timerHabit == h.id && vm.timerDay == day && !done &&
+        (vm.timerRunning || vm.timerPausedLeft < h.minutes * 60_000L)
+    val shownSubtitle = if (timing) fmtTime(vm.timerLeft()) + " " + l("left", "rimanenti") else baseSubtitle
     Row(
         Modifier
             .fillMaxWidth()
@@ -230,12 +233,12 @@ private fun HabitRow(vm: MainVM, h: Habit, day: Long, today: Long) {
             Tx(h.name, 17.sp, FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tx(subtitle, 12.sp, color = pal.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Tx(shownSubtitle, 12.sp, color = pal.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 Tx(l("Streak: ", "Streak: ") + h.streak(today) + " " + l("days", "giorni"), 12.sp, color = pal.muted, maxLines = 1)
             }
         }
-        CheckCircle(if (h.target > 0) cnt.toFloat() / h.target else 0f, done) { vm.toggle(h, day) }
+        CheckCircle(if (h.target > 0) cnt.toFloat() / h.target else 0f, done) { vm.onCheck(h, day) }
     }
 }
 

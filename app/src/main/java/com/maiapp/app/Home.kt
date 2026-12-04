@@ -88,7 +88,7 @@ fun HomeScreen(vm: MainVM) {
     val sel = vm.selected
     val monday = sel - (LocalDate.ofEpochDay(sel).dayOfWeek.value - 1)
     val habits = vm.habits.toList()
-    val dayHabits = habits.filter { it.applies(sel) }.sortedBy { it.slot }
+    val dayHabits = habits.filter { it.applies(sel) }.sortedBy { if (it.slot == 4) -1 else it.slot }
 
     Column(
         Modifier
@@ -266,7 +266,7 @@ private fun CheckCircle(frac: Float, done: Boolean, onClick: () -> Unit) {
                     )
                 }
             }
-            AppIcon(Ic.Check, Color.White, 20.dp, 2.4f)
+            AppIcon(Ic.Check, if (done) pal.onAccent else Color.White, 20.dp, 2.4f)
         }
     }
 }

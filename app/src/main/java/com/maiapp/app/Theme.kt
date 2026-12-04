@@ -120,12 +120,13 @@ fun slotName(i: Int): String = when (i) {
     0 -> l("Morning", "Mattina")
     1 -> l("Afternoon", "Pomeriggio")
     2 -> l("Evening", "Sera")
-    else -> l("Night", "Notte")
+    3 -> l("Night", "Notte")
+    else -> l("All day", "Tutto il giorno")
 }
 
 @Composable
-fun MaiTheme(dark: Boolean, italian: Boolean, content: @Composable () -> Unit) {
-    val pal = if (dark) DarkPalette else LightPalette
+fun MaiTheme(pal: Palette, italian: Boolean, content: @Composable () -> Unit) {
+    val dark = pal.dark
     val scheme = if (dark) {
         darkColorScheme(primary = pal.accent, onPrimary = pal.onAccent, background = pal.bg, surface = pal.card, onSurface = pal.text)
     } else {
@@ -207,7 +208,7 @@ fun Chip(
         Tx(
             label, if (compact) 13.sp else 14.sp,
             if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            if (selected) Color.White else pal.text,
+            if (selected) (if (color == pal.accent) pal.onAccent else Color.White) else pal.text,
             maxLines = 1
         )
     }

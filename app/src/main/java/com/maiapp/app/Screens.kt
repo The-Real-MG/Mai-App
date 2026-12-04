@@ -252,6 +252,9 @@ fun SettingsScreen(vm: MainVM, requestNotif: () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
+        PaletteCard(vm)
+
+        Spacer(Modifier.height(14.dp))
         SurfaceCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -269,8 +272,8 @@ fun SettingsScreen(vm: MainVM, requestNotif: () -> Unit) {
                 }
                 Tx(
                     l(
-                        "If a habit isn't completed you get a reminder at 10:00 (morning), 17:00 (afternoon), 21:00 (evening) and 00:00 (night).",
-                        "Se un'abitudine non è completata ricevi un promemoria alle 10:00 (mattina), alle 17:00 (pomeriggio), alle 21:00 (sera) e a mezzanotte (notte)."
+                        "If a habit isn't completed you get a reminder at the time set for it (default: 10:00 morning, 17:00 afternoon, 21:00 evening, 00:00 night, 20:00 all day).",
+                        "Se un'abitudine non è completata ricevi un promemoria all'orario scelto per lei (predefiniti: 10:00 mattina, 17:00 pomeriggio, 21:00 sera, mezzanotte notte, 20:00 tutto il giorno)."
                     ),
                     13.sp, color = pal.muted
                 )

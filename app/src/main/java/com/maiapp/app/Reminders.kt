@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.time.LocalDate
@@ -16,17 +17,19 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Promemoria: se un'abitudine non e' stata completata, una notifica alle
- * 10:00 (mattina), 17:00 (pomeriggio), 21:00 (sera) e 00:00 (notte).
- * Per la notte, a mezzanotte si controlla il giorno appena finito.
+ * Promemoria: se un'abitudine non e' stata completata, una notifica all'orario
+ * scelto per quell'abitudine (se non scelto: mattina 10:00, pomeriggio 17:00, sera 21:00,
+ * notte 00:00, tutto il giorno 20:00).
+ * Si programma un allarme per ogni orario diverso usato dalle abitudini.
  */
 object Reminders {
     const val CHANNEL = "reminders"
-    private val HOURS = intArrayOf(10, 17, 21, 0)
+
+    private fun prefs(ctx: Context): SharedPreferences =
+        ctx.getSharedPreferences("mai_app", Context.MODE_PRIVATE)
 
     fun isItalian(ctx: Context): Boolean {
-        val sp = ctx.getSharedPreferences("mai_app", Context.MODE_PRIVATE)
-        return when (sp.getInt("lang", 0)) {
+        return when (prefs(ctx).getInt("lang", 0)) {
             1 -> true
             2 -> false
             else -> Locale.getDefault().language == "it"
@@ -39,40 +42,62 @@ object Reminders {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    private fun pending(ctx: Context, slot: Int): PendingIntent {
-        val i = Intent(ctx, ReminderReceiver::class.java).putExtra("slot", slot)
+    private fun pending(ctx: Context, minutes: Int): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java).putExtra("min", minutes)
         return PendingIntent.getBroadcast(
-            ctx, 100 + slot, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ctx, 1000 + minutes, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
-    private fun nextTime(slot: Int): Long {
+    private fun nextTime(minutes: Int): Long {
         val now = LocalDateTime.now()
-        var t = LocalDate.now().atTime(HOURS[slot], 0)
+        var t = LocalDate.now().atTime(minutes / 60, minutes % 60)
         if (!t.isAfter(now)) t = t.plusDays(1)
         return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
-    fun schedule(ctx: Context, slot: Int) {
+    /** Annulla gli allarmi vecchi e programma quelli per gli orari usati dalle abitudini attuali. */
+    fun rescheduleAll(ctx: Context) {
+        val sp = prefs(ctx)
         val am = ctx.getSystemService(AlarmManager::class.java)
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(slot), pending(ctx, slot))
-    }
-
-    fun scheduleAll(ctx: Context) {
-        for (s in 0..3) schedule(ctx, s)
+        val old = sp.getString("sched", "") ?: ""
+        for (p in old.split(",")) {
+            val m = p.toIntOrNull()
+            if (m != null) am.cancel(pending(ctx, m))
+        }
+        if (!sp.getBoolean("notif", true)) {
+            sp.edit().putString("sched", "").apply()
+            return
+        }
+        val times = loadHabits(sp).map { it.notifyMinutes() }.toSortedSet()
+        for (m in times) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(m), pending(ctx, m))
+        }
+        sp.edit().putString("sched", times.joinToString(",")).apply()
     }
 
     fun cancelAll(ctx: Context) {
+        val sp = prefs(ctx)
         val am = ctx.getSystemService(AlarmManager::class.java)
-        for (s in 0..3) am.cancel(pending(ctx, s))
+        for (p in (sp.getString("sched", "") ?: "").split(",")) {
+            val m = p.toIntOrNull()
+            if (m != null) am.cancel(pending(ctx, m))
+        }
+        sp.edit().putString("sched", "").apply()
     }
 
     @SuppressLint("MissingPermission")
-    fun notifyMissing(ctx: Context, slot: Int) {
-        val sp = ctx.getSharedPreferences("mai_app", Context.MODE_PRIVATE)
+    fun notifyMissing(ctx: Context, minutes: Int) {
+        val sp = prefs(ctx)
         val today = LocalDate.now().toEpochDay()
-        val day = if (slot == 3) today - 1 else today
-        val missing = loadHabits(sp).filter { it.slot == slot && it.applies(day) && !it.isDone(day) }
+        val missing = loadHabits(sp).filter { h ->
+            if (h.notifyMinutes() != minutes) {
+                false
+            } else {
+                val day = h.evalDay(today)
+                h.applies(day) && !h.isDone(day)
+            }
+        }
         if (missing.isEmpty()) return
         val nm = NotificationManagerCompat.from(ctx)
         if (!nm.areNotificationsEnabled()) return
@@ -100,7 +125,7 @@ object Reminders {
             .build()
         try {
             createChannel(ctx)
-            nm.notify(200 + slot, n)
+            nm.notify(2000 + minutes, n)
         } catch (e: SecurityException) {
             // permesso notifiche negato: niente da fare
         }
@@ -113,12 +138,12 @@ class ReminderReceiver : BroadcastReceiver() {
         if (!sp.getBoolean("notif", true)) return
         val action = intent.action
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            Reminders.scheduleAll(ctx)
+            Reminders.rescheduleAll(ctx)
             return
         }
-        val slot = intent.getIntExtra("slot", -1)
-        if (slot !in 0..3) return
-        Reminders.schedule(ctx, slot) // riprogramma quello di domani
-        Reminders.notifyMissing(ctx, slot)
+        val min = intent.getIntExtra("min", -1)
+        if (min !in 0..1439) return
+        Reminders.rescheduleAll(ctx) // riprogramma anche quello di domani
+        Reminders.notifyMissing(ctx, min)
     }
 }

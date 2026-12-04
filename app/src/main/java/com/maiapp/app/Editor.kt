@@ -62,6 +62,7 @@ fun EditorScreen(vm: MainVM) {
     var target by remember { mutableIntStateOf(h0?.target ?: 1) }
     var days by remember { mutableIntStateOf(h0?.days ?: 127) }
     var timer by remember { mutableStateOf(h0?.timer ?: false) }
+    var notifyAt by remember { mutableIntStateOf(h0?.notifyAt ?: -1) }
     var confirmDelete by remember { mutableStateOf(false) }
     val canSave = name.isNotBlank() && days != 0
     val habitColor = HabitColors[color.coerceIn(0, HabitColors.size - 1)]
@@ -127,7 +128,59 @@ fun EditorScreen(vm: MainVM) {
 
             SectionLabel(l("Time of day", "Momento della giornata"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 0..3) Chip(slotName(i), slot == i, Modifier.weight(1f), compact = true) { slot = i }
+                for (i in 0..2) Chip(slotName(i), slot == i, Modifier.weight(1f), compact = true) { slot = i }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip(slotName(3), slot == 3, Modifier.weight(1f), compact = true) { slot = 3 }
+                Chip(slotName(4), slot == 4, Modifier.weight(2f), compact = true) { slot = 4 }
+            }
+
+            SectionLabel(l("Notification time", "Orario della notifica"))
+            val customTime = notifyAt >= 0
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(Ic.Bell, pal.muted, 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Tx(l("Custom time", "Orario personalizzato"), 16.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Tx(
+                            if (customTime) {
+                                l("Reminder at ", "Promemoria alle ") + fmtHM(notifyAt) + l(" if not completed.", " se non completata.")
+                            } else {
+                                l("Default: ", "Predefinito: ") + fmtHM(defaultNotifyMinutes(slot))
+                            },
+                            12.sp, color = pal.muted
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    AppSwitch(customTime) { on -> notifyAt = if (on) defaultNotifyMinutes(slot) else -1 }
+                }
+                if (customTime) {
+                    Spacer(Modifier.height(10.dp))
+                    Tx(
+                        fmtHM(notifyAt), 36.sp, FontWeight.Bold, pal.accent,
+                        modifier = Modifier.fillMaxWidth(),
+                        align = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Tx(l("Hour", "Ora"), 12.sp, color = pal.muted)
+                    Slider(
+                        value = (notifyAt / 60).toFloat(),
+                        onValueChange = { notifyAt = it.roundToInt() * 60 + notifyAt % 60 },
+                        valueRange = 0f..23f,
+                        steps = 22,
+                        colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track)
+                    )
+                    Tx(l("Minutes", "Minuti"), 12.sp, color = pal.muted)
+                    Slider(
+                        value = (notifyAt % 60).toFloat(),
+                        onValueChange = { notifyAt = (notifyAt / 60) * 60 + (it / 5f).roundToInt() * 5 },
+                        valueRange = 0f..55f,
+                        steps = 10,
+                        colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track)
+                    )
+                }
             }
 
             SectionLabel(l("Days", "Giorni"))
@@ -232,7 +285,8 @@ fun EditorScreen(vm: MainVM) {
                             slot = slot, target = target, days = days,
                             created = h0?.created ?: LocalDate.now().toEpochDay(),
                             log = h0?.log ?: emptyMap(),
-                            timer = timer && target == 1 && minutes > 0
+                            timer = timer && target == 1 && minutes > 0,
+                            notifyAt = notifyAt
                         )
                     )
                     vm.closeEditor()

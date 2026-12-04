@@ -31,11 +31,29 @@ data class Habit(
     val days: Int,
     val created: Long,
     val log: Map<Long, Int> = emptyMap(),
-    val timer: Boolean = false
+    val timer: Boolean = false,
+    /** Minuti dalla mezzanotte dell'ora della notifica; -1 = quella predefinita dello slot. */
+    val notifyAt: Int = -1
 )
 
 /** Il timer e' attivo solo per abitudini semplici (obiettivo 1) con una durata. */
 val Habit.useTimer: Boolean get() = timer && target == 1 && minutes > 0
+
+/** Orario predefinito della notifica (minuti dalla mezzanotte): 0 mattina, 1 pomeriggio, 2 sera, 3 notte, 4 tutto il giorno. */
+fun defaultNotifyMinutes(slot: Int): Int = when (slot) {
+    0 -> 10 * 60
+    1 -> 17 * 60
+    2 -> 21 * 60
+    3 -> 0
+    else -> 20 * 60
+}
+
+fun Habit.notifyMinutes(): Int = if (notifyAt >= 0) notifyAt else defaultNotifyMinutes(slot)
+
+/** Giorno da controllare quando arriva la notifica: per la notte dopo mezzanotte e' il giorno appena finito. */
+fun Habit.evalDay(today: Long): Long = if (slot == 3 && notifyMinutes() < 6 * 60) today - 1 else today
+
+fun fmtHM(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 
 fun Habit.count(day: Long): Int = log[day] ?: 0
 fun Habit.isDone(day: Long): Boolean = count(day) >= target
@@ -100,7 +118,7 @@ private fun Habit.toJson(): JSONObject {
     return JSONObject()
         .put("id", id).put("name", name).put("icon", icon).put("color", color)
         .put("minutes", minutes).put("slot", slot).put("target", target)
-        .put("days", days).put("created", created).put("log", lo).put("timer", timer)
+        .put("days", days).put("created", created).put("log", lo).put("timer", timer).put("notifyAt", notifyAt)
 }
 
 private fun habitFrom(o: JSONObject): Habit {
@@ -124,7 +142,8 @@ private fun habitFrom(o: JSONObject): Habit {
         days = o.optInt("days", 127),
         created = o.optLong("created", LocalDate.now().toEpochDay()),
         log = m,
-        timer = o.optBoolean("timer", false)
+        timer = o.optBoolean("timer", false),
+        notifyAt = o.optInt("notifyAt", -1)
     )
 }
 
@@ -155,6 +174,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var editorOpen by mutableStateOf(false)
     var editing by mutableStateOf<Habit?>(null)
     var notif by mutableStateOf(sp.getBoolean("notif", true))
+
+    // Palette personalizzata
+    var accentId by mutableIntStateOf(sp.getInt("acc", 0))
+    var customAccent by mutableIntStateOf(sp.getInt("acc_c", 0xFF0E8F83.toInt()))
+    var bgLight by mutableIntStateOf(sp.getInt("bg_l", 0))
+    var bgDark by mutableIntStateOf(sp.getInt("bg_d", 0))
 
     // Timer di completamento (un solo timer alla volta)
     var timerHabit by mutableLongStateOf(sp.getLong("t_habit", -1L))
@@ -202,12 +227,14 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         val i = habits.indexOfFirst { it.id == h.id }
         if (i >= 0) habits[i] = h else habits.add(h)
         persist()
+        reschedule()
     }
 
     fun delete(id: Long) {
         habits.removeAll { it.id == id }
         if (timerHabit == id) timerClear()
         persist()
+        reschedule()
     }
 
     fun openEditor(h: Habit?) {
@@ -238,12 +265,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         notif = v
         sp.edit().putBoolean("notif", v).apply()
         val c = getApplication<Application>()
-        if (v) {
-            Reminders.createChannel(c)
-            Reminders.scheduleAll(c)
-        } else {
-            Reminders.cancelAll(c)
-        }
+        if (v) Reminders.createChannel(c)
+        Reminders.rescheduleAll(c)
     }
 
     /** Segna l'abitudine come completata per quel giorno (obiettivo raggiunto). */
@@ -329,10 +352,44 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (timerEnd <= tick) timerFinish()
     }
 
+    private fun reschedule() {
+        Reminders.rescheduleAll(getApplication<Application>())
+    }
+
+    fun updateAccent(id: Int) {
+        accentId = id
+        sp.edit().putInt("acc", id).apply()
+    }
+
+    fun updateCustom(argb: Int) {
+        customAccent = argb
+        accentId = ACCENT_CUSTOM
+        sp.edit().putInt("acc_c", argb).putInt("acc", ACCENT_CUSTOM).apply()
+    }
+
+    /** Cambia lo sfondo del tema attualmente in uso (chiaro o scuro). */
+    fun updateBg(i: Int) {
+        if (dark) {
+            bgDark = i
+            sp.edit().putInt("bg_d", i).apply()
+        } else {
+            bgLight = i
+            sp.edit().putInt("bg_l", i).apply()
+        }
+    }
+
+    fun resetPalette() {
+        accentId = 0
+        bgLight = 0
+        bgDark = 0
+        sp.edit().putInt("acc", 0).putInt("bg_l", 0).putInt("bg_d", 0).apply()
+    }
+
     fun resetAll() {
         timerClear()
         habits.clear()
         userName = ""
         sp.edit().remove("habits").remove("name").apply()
+        reschedule()
     }
 }

@@ -19,7 +19,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class Ic {
-    Home, Chart, Plus, People, Settings, Check, Close, Back, Next, Trash, Pencil, Globe, Moon, Info, Lock, Timer, Bell,
+    Home, Chart, Plus, People, Settings, Check, Close, Back, Next, Trash, Pencil, Globe, Moon, Info, Lock, Timer, Bell, Palette,
     Meditate, Run, Book, Glass, Notebook, Heart, Dumbbell, Leaf, Music, Star, Coffee
 }
 
@@ -130,6 +130,13 @@ fun AppIcon(ic: Ic, tint: Color, dia: Dp = 24.dp, sw: Float = 2f) {
                     poly(5f, 17f, 7f, 15f, 7f, 10f, 8.5f, 7f, 12f, 5.5f, 15.5f, 7f, 17f, 10f, 17f, 15f, 19f, 17f, 5f, 17f)
                     line(10f, 20f, 14f, 20f)
                     line(12f, 3f, 12f, 5.5f)
+                }
+                Ic.Palette -> {
+                    circ(12f, 12f, 9f)
+                    circ(8f, 10f, 1f)
+                    circ(12f, 7f, 1f)
+                    circ(16f, 10f, 1f)
+                    circ(9f, 15f, 1f)
                 }
                 Ic.Meditate -> {
                     circ(12f, 5.5f, 2.2f)

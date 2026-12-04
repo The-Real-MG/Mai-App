@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Reminders.createChannel(this)
-        if (vm.notif) Reminders.scheduleAll(this)
+        Reminders.rescheduleAll(this)
         setContent {
             val italian = when (vm.lang) {
                 1 -> true
@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 }
                 this@MainActivity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MaiTheme(vm.dark, italian) { Root(vm) { requestNotif() } }
+            val pal = buildPalette(vm.dark, vm.accentId, vm.customAccent, if (vm.dark) vm.bgDark else vm.bgLight)
+            MaiTheme(pal, italian) { Root(vm) { requestNotif() } }
         }
     }
 }

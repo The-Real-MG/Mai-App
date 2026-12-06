@@ -33,8 +33,12 @@ data class Habit(
     val log: Map<Long, Int> = emptyMap(),
     val timer: Boolean = false,
     /** Minuti dalla mezzanotte dell'ora della notifica; -1 = quella predefinita dello slot. */
-    val notifyAt: Int = -1
+    val notifyAt: Int = -1,
+    /** 0 = da completare, 1 = "Mai" (da evitare): in questo caso il log conta i cedimenti. */
+    val type: Int = 0
 )
+
+val Habit.avoid: Boolean get() = type == 1
 
 /** Il timer e' attivo solo per abitudini semplici (obiettivo 1) con una durata. */
 val Habit.useTimer: Boolean get() = timer && target == 1 && minutes > 0
@@ -55,8 +59,20 @@ fun Habit.evalDay(today: Long): Long = if (slot == 3 && notifyMinutes() < 6 * 60
 
 fun fmtHM(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 
+/** Giorni attivi senza cedimenti da quando e' stata creata (solo per "Mai"). */
+fun Habit.cleanDays(today: Long): Int {
+    var n = 0
+    var d = created
+    while (d <= today) {
+        if (scheduled(d) && count(d) == 0) n++
+        d++
+    }
+    return n
+}
+
 fun Habit.count(day: Long): Int = log[day] ?: 0
-fun Habit.isDone(day: Long): Boolean = count(day) >= target
+/** Da completare: obiettivo raggiunto. Da evitare: nessun cedimento in quel giorno. */
+fun Habit.isDone(day: Long): Boolean = if (type == 1) count(day) == 0 else count(day) >= target
 
 fun Habit.scheduled(day: Long): Boolean {
     val dow = LocalDate.ofEpochDay(day).dayOfWeek.value - 1
@@ -71,6 +87,17 @@ fun Habit.streak(today: Long): Int {
     var d = today
     var n = 0
     var g = 0
+    if (type == 1) {
+        // "Mai": giorni attivi consecutivi senza cedimenti (oggi compreso, finche' non si cede)
+        while (d >= created && g < 3700) {
+            if (scheduled(d)) {
+                if (isDone(d)) n++ else break
+            }
+            d--
+            g++
+        }
+        return n
+    }
     if (applies(d) && !isDone(d)) d--
     while (g < 3700) {
         if (scheduled(d)) {
@@ -118,7 +145,7 @@ private fun Habit.toJson(): JSONObject {
     return JSONObject()
         .put("id", id).put("name", name).put("icon", icon).put("color", color)
         .put("minutes", minutes).put("slot", slot).put("target", target)
-        .put("days", days).put("created", created).put("log", lo).put("timer", timer).put("notifyAt", notifyAt)
+        .put("days", days).put("created", created).put("log", lo).put("timer", timer).put("notifyAt", notifyAt).put("type", type)
 }
 
 private fun habitFrom(o: JSONObject): Habit {
@@ -143,7 +170,8 @@ private fun habitFrom(o: JSONObject): Habit {
         created = o.optLong("created", LocalDate.now().toEpochDay()),
         log = m,
         timer = o.optBoolean("timer", false),
-        notifyAt = o.optInt("notifyAt", -1)
+        notifyAt = o.optInt("notifyAt", -1),
+        type = o.optInt("type", 0)
     )
 }
 
@@ -180,6 +208,10 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var customAccent by mutableIntStateOf(sp.getInt("acc_c", 0xFF0E8F83.toInt()))
     var bgLight by mutableIntStateOf(sp.getInt("bg_l", 0))
     var bgDark by mutableIntStateOf(sp.getInt("bg_d", 0))
+
+    // Pannello "Ho ceduto" per le abitudini Mai
+    var slipHabit by mutableLongStateOf(-1L)
+    var slipDay by mutableLongStateOf(0L)
 
     // Timer di completamento (un solo timer alla volta)
     var timerHabit by mutableLongStateOf(sp.getLong("t_habit", -1L))
@@ -282,6 +314,11 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     /** Tocco sul segno di spunta: apre il timer se l'abitudine lo usa, altrimenti spunta/toglie. */
     fun onCheck(h: Habit, day: Long) {
         if (day > today()) return
+        if (h.avoid) {
+            slipHabit = h.id
+            slipDay = day
+            return
+        }
         if (!h.isDone(day) && h.useTimer && day == today()) {
             if (timerHabit != h.id || timerDay != day) {
                 timerHabit = h.id
@@ -350,6 +387,37 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (!timerRunning) return
         tick = System.currentTimeMillis()
         if (timerEnd <= tick) timerFinish()
+    }
+
+    fun slipHabitObj(): Habit? = habits.firstOrNull { it.id == slipHabit }
+
+    fun closeSlip() {
+        slipHabit = -1L
+    }
+
+    /** Registra un cedimento nel giorno scelto dal pannello. */
+    fun addSlip() {
+        val i = habits.indexOfFirst { it.id == slipHabit }
+        if (i >= 0 && slipDay <= today()) {
+            val nl = HashMap(habits[i].log)
+            nl[slipDay] = habits[i].count(slipDay) + 1
+            habits[i] = habits[i].copy(log = nl)
+            persist()
+        }
+        closeSlip()
+    }
+
+    /** Toglie l'ultimo cedimento registrato in quel giorno. */
+    fun removeSlip() {
+        val i = habits.indexOfFirst { it.id == slipHabit }
+        if (i >= 0) {
+            val c = habits[i].count(slipDay)
+            val nl = HashMap(habits[i].log)
+            if (c <= 1) nl.remove(slipDay) else nl[slipDay] = c - 1
+            habits[i] = habits[i].copy(log = nl)
+            persist()
+        }
+        closeSlip()
     }
 
     private fun reschedule() {

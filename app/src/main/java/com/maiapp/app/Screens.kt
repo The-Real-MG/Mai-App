@@ -186,7 +186,8 @@ fun ProfileScreen(vm: MainVM) {
     val pal = LocalPal.current
     val habits = vm.habits.toList()
     val today = LocalDate.now().toEpochDay()
-    val totalDone = habits.sumOf { h -> h.log.count { (_, v) -> v >= h.target } }
+    val totalDone = habits.filter { !it.avoid }.sumOf { h -> h.log.count { (_, v) -> v >= h.target } }
+    val cleanDays = habits.filter { it.avoid }.sumOf { it.cleanDays(today) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -216,6 +217,9 @@ fun ProfileScreen(vm: MainVM) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingRow(Ic.Check, l("Active habits", "Abitudini attive"), habits.size.toString(), pal.accent)
             SettingRow(Ic.Star, l("Habits completed (total)", "Completamenti totali"), totalDone.toString(), pal.accent)
+            if (habits.any { it.avoid }) {
+                SettingRow(Ic.Check, l("Days without slipping", "Giorni senza cedere"), cleanDays.toString(), pal.accent)
+            }
             SettingRow(Ic.Chart, l("Best streak", "Serie più lunga"), (habits.maxOfOrNull { it.bestStreak(today) } ?: 0).toString() + " " + l("days", "giorni"), pal.accent)
             SettingRow(Ic.Chart, l("Last 30 days", "Ultimi 30 giorni"), "${rate(habits, today - 29, today)}%", pal.accent)
         }

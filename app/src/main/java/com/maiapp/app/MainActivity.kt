@@ -227,6 +227,7 @@ private fun MainScreen(vm: MainVM, requestNotif: () -> Unit) {
         ) { EditorScreen(vm) }
 
         if (vm.timerDialog) TimerDialog(vm)
+        if (vm.slipHabit != -1L) SlipPanel(vm)
     }
 }
 

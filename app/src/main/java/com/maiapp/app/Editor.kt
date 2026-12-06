@@ -63,6 +63,7 @@ fun EditorScreen(vm: MainVM) {
     var days by remember { mutableIntStateOf(h0?.days ?: 127) }
     var timer by remember { mutableStateOf(h0?.timer ?: false) }
     var notifyAt by remember { mutableIntStateOf(h0?.notifyAt ?: -1) }
+    var avoid by remember { mutableStateOf(h0?.avoid ?: false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val canSave = name.isNotBlank() && days != 0
     val habitColor = HabitColors[color.coerceIn(0, HabitColors.size - 1)]
@@ -97,6 +98,28 @@ fun EditorScreen(vm: MainVM) {
                 shape = RoundedCornerShape(14.dp),
                 label = { Tx(l("Habit name", "Nome dell'abitudine"), 14.sp, color = pal.muted) },
                 colors = appFieldColors()
+            )
+
+            SectionLabel(l("Type", "Tipo"))
+            if (h0 == null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(l("To complete", "Da completare"), !avoid, Modifier.weight(1f)) {
+                        avoid = false
+                        if (slot == 4) slot = 0
+                    }
+                    Chip(l("Never (avoid)", "Mai (da evitare)"), avoid, Modifier.weight(1f)) {
+                        avoid = true
+                        slot = 4
+                    }
+                }
+            } else {
+                Tx(if (avoid) l("Never (avoid)", "Mai (da evitare)") else l("To complete", "Da completare"), 15.sp, color = pal.muted)
+            }
+            Spacer(Modifier.height(6.dp))
+            Tx(
+                if (avoid) l("Always active: tap \"I slipped\" when it happens.", "Sempre attiva: tocca \"Ho ceduto\" quando succede.")
+                else l("Mark it as done every day.", "Segnala ogni giorno che l'hai fatta."),
+                12.sp, color = pal.muted
             )
 
             SectionLabel(l("Icon", "Icona"))
@@ -147,7 +170,7 @@ fun EditorScreen(vm: MainVM) {
                         Spacer(Modifier.height(2.dp))
                         Tx(
                             if (customTime) {
-                                l("Reminder at ", "Promemoria alle ") + fmtHM(notifyAt) + l(" if not completed.", " se non completata.")
+                                if (avoid) (l("Message at ", "Messaggio alle ") + fmtHM(notifyAt)) else (l("Reminder at ", "Promemoria alle ") + fmtHM(notifyAt) + l(" if not completed.", " se non completata."))
                             } else {
                                 l("Default: ", "Predefinito: ") + fmtHM(defaultNotifyMinutes(slot))
                             },
@@ -191,6 +214,7 @@ fun EditorScreen(vm: MainVM) {
                 }
             }
 
+            if (!avoid) {
             SectionLabel(l("Daily goal (times)", "Obiettivo giornaliero (volte)"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -254,6 +278,8 @@ fun EditorScreen(vm: MainVM) {
                 AppSwitch(timer && timerOk, timerOk) { timer = it }
             }
 
+            }
+
             if (h0 != null) {
                 Spacer(Modifier.height(18.dp))
                 OutlinedButton(
@@ -281,12 +307,13 @@ fun EditorScreen(vm: MainVM) {
                     vm.saveHabit(
                         Habit(
                             id = h0?.id ?: System.currentTimeMillis(),
-                            name = name.trim(), icon = icon, color = color, minutes = minutes,
-                            slot = slot, target = target, days = days,
+                            name = name.trim(), icon = icon, color = color, minutes = if (avoid) 0 else minutes,
+                            slot = slot, target = if (avoid) 1 else target, days = days,
                             created = h0?.created ?: LocalDate.now().toEpochDay(),
                             log = h0?.log ?: emptyMap(),
-                            timer = timer && target == 1 && minutes > 0,
-                            notifyAt = notifyAt
+                            timer = !avoid && timer && target == 1 && minutes > 0,
+                            notifyAt = notifyAt,
+                            type = if (avoid) 1 else 0
                         )
                     )
                     vm.closeEditor()

@@ -90,25 +90,31 @@ object Reminders {
     fun notifyMissing(ctx: Context, minutes: Int) {
         val sp = prefs(ctx)
         val today = LocalDate.now().toEpochDay()
-        val missing = loadHabits(sp).filter { h ->
-            if (h.notifyMinutes() != minutes) {
-                false
-            } else {
-                val day = h.evalDay(today)
-                h.applies(day) && !h.isDone(day)
-            }
-        }
-        if (missing.isEmpty()) return
+        val due = loadHabits(sp).filter { it.notifyMinutes() == minutes && it.applies(it.evalDay(today)) }
+        val missing = due.filter { !it.avoid && !it.isDone(it.evalDay(today)) }
+        val keeping = due.filter { it.avoid && it.isDone(it.evalDay(today)) }
+        if (missing.isEmpty() && keeping.isEmpty()) return
         val nm = NotificationManagerCompat.from(ctx)
         if (!nm.areNotificationsEnabled()) return
 
         val ita = isItalian(ctx)
-        val names = missing.joinToString(", ") { it.name }
-        val text = if (missing.size == 1) {
-            (if (ita) "Non hai ancora completato: " else "You haven't completed yet: ") + names
-        } else {
-            (if (ita) "Ti restano da completare: " else "Still to complete: ") + names
+        val lines = ArrayList<String>()
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString(", ") { it.name }
+            lines.add(
+                if (missing.size == 1) {
+                    (if (ita) "Non hai ancora completato: " else "You haven't completed yet: ") + names
+                } else {
+                    (if (ita) "Ti restano da completare: " else "Still to complete: ") + names
+                }
+            )
         }
+        if (keeping.isNotEmpty()) {
+            // Abitudini "Mai": messaggio generale di incoraggiamento, solo se non si e' ceduto
+            val names = keeping.joinToString(", ") { it.name }
+            lines.add((if (ita) "Continua così! Oggi stai evitando: " else "Keep it up! Today you're avoiding: ") + names)
+        }
+        val text = lines.joinToString("\n")
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

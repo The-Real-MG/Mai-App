@@ -1,5 +1,6 @@
 package com.maiapp.app
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -140,9 +141,13 @@ fun HomeScreen(vm: MainVM) {
             }
         }
 
+        val todoHabits = dayHabits.filter { !it.avoid }
+        val avoidHabits = dayHabits.filter { it.avoid }
         Spacer(Modifier.height(22.dp))
-        Tx(l("My Habits", "Le Mie Abitudini"), 22.sp, FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        if (todoHabits.isNotEmpty() || dayHabits.isEmpty()) {
+            Tx(l("My Habits", "Le Mie Abitudini"), 22.sp, FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (dayHabits.isEmpty()) {
             SurfaceCard(Modifier.fillMaxWidth()) {
@@ -162,8 +167,18 @@ fun HomeScreen(vm: MainVM) {
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (h in dayHabits) HabitRow(vm, h, sel, today)
+            if (todoHabits.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (h in todoHabits) HabitRow(vm, h, sel, today)
+                }
+            }
+            if (avoidHabits.isNotEmpty()) {
+                if (todoHabits.isNotEmpty()) Spacer(Modifier.height(20.dp))
+                Tx(l("To avoid", "Da evitare"), 22.sp, FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (h in avoidHabits) HabitRow(vm, h, sel, today)
+                }
             }
         }
 
@@ -207,7 +222,9 @@ private fun HabitRow(vm: MainVM, h: Habit, day: Long, today: Long) {
     val color = HabitColors[h.color.coerceIn(0, HabitColors.size - 1)]
     val cnt = h.count(day)
     val done = h.isDone(day)
-    val baseSubtitle = if (h.target > 1) {
+    val baseSubtitle = if (h.avoid) {
+        if (cnt > 0) l("Slips: ", "Cedimenti: ") + cnt else l("Never", "Mai") + " | " + slotName(h.slot)
+    } else if (h.target > 1) {
         l("Progress: ", "Progresso: ") + "$cnt/${h.target}"
     } else {
         (if (h.minutes > 0) "${h.minutes} " + l("min", "minuti") + " | " else "") + slotName(h.slot)
@@ -233,12 +250,16 @@ private fun HabitRow(vm: MainVM, h: Habit, day: Long, today: Long) {
             Tx(h.name, 17.sp, FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tx(shownSubtitle, 12.sp, color = pal.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Tx(shownSubtitle, 12.sp, color = if (h.avoid && cnt > 0) pal.negative else pal.muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 Tx(l("Streak: ", "Streak: ") + h.streak(today) + " " + l("days", "giorni"), 12.sp, color = pal.muted, maxLines = 1)
             }
         }
-        CheckCircle(if (h.target > 0) cnt.toFloat() / h.target else 0f, done) { vm.onCheck(h, day) }
+        if (h.avoid) {
+            AvoidCircle(cnt) { vm.onCheck(h, day) }
+        } else {
+            CheckCircle(if (h.target > 0) cnt.toFloat() / h.target else 0f, done) { vm.onCheck(h, day) }
+        }
     }
 }
 
@@ -267,6 +288,18 @@ private fun CheckCircle(frac: Float, done: Boolean, onClick: () -> Unit) {
                 }
             }
             AppIcon(Ic.Check, if (done) pal.onAccent else Color.White, 20.dp, 2.4f)
+        }
+    }
+}
+
+/** Indicatore delle abitudini "Mai": scudo = attiva, X rossa = ha ceduto. */
+@Composable
+private fun AvoidCircle(slips: Int, onClick: () -> Unit) {
+    val pal = LocalPal.current
+    val fill by animateColorAsState(if (slips > 0) pal.negative else pal.accent, tween(300), label = "avoid")
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
+            if (slips > 0) AppIcon(Ic.Close, Color.White, 20.dp, 2.4f) else AppIcon(Ic.Shield, pal.onAccent, 20.dp, 2.2f)
         }
     }
 }

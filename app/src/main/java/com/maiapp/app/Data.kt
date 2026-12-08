@@ -58,6 +58,20 @@ fun Habit.lastCallMinutes(): Int? {
 /** Giorni in cui l'obiettivo e' stato raggiunto (per i gettoni premio). */
 fun Habit.doneDays(): Int = log.count { (_, v) -> v >= target }
 
+/** "Mai": giorni attivi gia' finiti (oggi escluso, puo' ancora cedere) senza cedimenti. */
+fun Habit.cleanPastDays(today: Long): Int {
+    var n = 0
+    var d = created
+    while (d < today) {
+        if (scheduled(d) && count(d) == 0) n++
+        d++
+    }
+    return n
+}
+
+/** Quanto conta per i gettoni: giorni completati (da completare) o giorni senza cedere (Mai). */
+fun Habit.rewardCount(today: Long): Int = if (type == 1) cleanPastDays(today) else doneDays()
+
 fun fmtHM(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 
 /** Giorni attivi senza cedimenti da quando e' stata creata (solo per "Mai"). */
@@ -275,6 +289,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             timerHabit = -1L
             timerRunning = false
         }
+        refreshRewards()
     }
 
     private fun persist() {
@@ -451,6 +466,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             val nl = HashMap(habits[i].log)
             nl[slipDay] = habits[i].count(slipDay) + 1
             habits[i] = habits[i].copy(log = nl)
+            checkReward(i)
             persist()
         }
         closeSlip()
@@ -464,6 +480,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             val nl = HashMap(habits[i].log)
             if (c <= 1) nl.remove(slipDay) else nl[slipDay] = c - 1
             habits[i] = habits[i].copy(log = nl)
+            checkReward(i)
             persist()
         }
         closeSlip()
@@ -472,15 +489,21 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     /** Ogni `rewardEvery` completamenti arriva 1 gettone. I gettoni gia' dati non si tolgono mai. */
     private fun checkReward(i: Int) {
         val h = habits[i]
-        if (h.avoid || h.rewardEvery <= 0) return
-        val should = h.doneDays() / h.rewardEvery
+        if (h.rewardEvery <= 0) return
+        val should = h.rewardCount(today()) / h.rewardEvery
         if (should > h.awarded) {
             val gain = should - h.awarded
             habits[i] = h.copy(awarded = should)
             tokens += gain
             saveTokens()
-            rewardEvent = gain
+            rewardEvent += gain
         }
+    }
+
+    /** Controlla i gettoni di tutte le abitudini (all'apertura e quando passa un giorno: i giorni senza cedere maturano da soli). */
+    fun refreshRewards() {
+        for (i in habits.indices) checkReward(i)
+        persist()
     }
 
     private fun saveTokens() {

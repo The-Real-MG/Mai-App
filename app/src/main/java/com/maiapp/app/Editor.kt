@@ -298,13 +298,18 @@ fun EditorScreen(vm: MainVM) {
                     Spacer(Modifier.width(8.dp))
                     AppSwitch(timer && timerOk, timerOk) { timer = it }
                 }
+            }
 
                 SectionLabel(l("Reward token", "Gettone premio"))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AppIcon(Ic.Coin, pal.accent, 22.dp)
                         Spacer(Modifier.width(12.dp))
-                        Tx(l("Token every (days completed)", "Gettone ogni (giorni completati)"), 16.sp, modifier = Modifier.weight(1f))
+                        Tx(
+                            if (avoid) l("Token every (days without slipping)", "Gettone ogni (giorni senza cedere)")
+                            else l("Token every (days completed)", "Gettone ogni (giorni completati)"),
+                            16.sp, modifier = Modifier.weight(1f)
+                        )
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -325,14 +330,16 @@ fun EditorScreen(vm: MainVM) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Tx(
-                        if (reward > 0) l(
+                        if (reward > 0 && avoid) l(
+                            "Every $reward days without slipping you earn 1 reward token (counted at the end of each day).",
+                            "Ogni $reward giorni senza cedere ricevi 1 gettone premio (conteggiato a fine giornata)."
+                        ) else if (reward > 0) l(
                             "Every $reward days you complete this habit you earn 1 reward token.",
                             "Ogni $reward giorni in cui completi questa abitudine ricevi 1 gettone premio."
                         ) else l("No tokens for this habit.", "Nessun gettone per questa abitudine."),
                         12.sp, color = pal.muted
                     )
                 }
-            }
 
             if (h0 != null) {
                 Spacer(Modifier.height(18.dp))
@@ -370,12 +377,12 @@ fun EditorScreen(vm: MainVM) {
                         type = if (avoid) 1 else 0,
                         startMin = startMin,
                         endMin = if (avoid) startMin else endMin,
-                        rewardEvery = if (avoid) 0 else reward,
+                        rewardEvery = reward,
                         awarded = h0?.awarded ?: 0
                     )
                     // Se cambia "ogni quanti giorni", si riparte da qui: nessun gettone retroattivo.
                     val fixed = if (h0 != null && h0.rewardEvery != base.rewardEvery) {
-                        base.copy(awarded = if (base.rewardEvery > 0) base.doneDays() / base.rewardEvery else 0)
+                        base.copy(awarded = if (base.rewardEvery > 0) base.rewardCount(LocalDate.now().toEpochDay()) / base.rewardEvery else 0)
                     } else {
                         base
                     }

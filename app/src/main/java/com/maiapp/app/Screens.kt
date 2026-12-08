@@ -181,19 +181,16 @@ fun appFieldColors() = OutlinedTextFieldDefaults.colors(
     errorBorderColor = LocalPal.current.negative
 )
 
+/** Profilo (nome e progressi): sta in cima alle Impostazioni. */
 @Composable
-fun ProfileScreen(vm: MainVM) {
+fun ProfileSection(vm: MainVM) {
     val pal = LocalPal.current
     val habits = vm.habits.toList()
     val today = LocalDate.now().toEpochDay()
     val totalDone = habits.filter { !it.avoid }.sumOf { h -> h.log.count { (_, v) -> v >= h.target } }
     val cleanDays = habits.filter { it.avoid }.sumOf { it.cleanDays(today) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 40.dp)
-    ) {
-        ScreenTitle(l("Profile", "Profilo"))
+    Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.size(96.dp).clip(CircleShape).background(pal.accent.copy(alpha = 0.15f)),
@@ -216,6 +213,7 @@ fun ProfileScreen(vm: MainVM) {
         SectionLabel(l("Your progress", "I tuoi progressi"))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingRow(Ic.Check, l("Active habits", "Abitudini attive"), habits.size.toString(), pal.accent)
+            SettingRow(Ic.Coin, l("Reward tokens", "Gettoni premio"), vm.tokens.toString(), pal.accent)
             SettingRow(Ic.Star, l("Habits completed (total)", "Completamenti totali"), totalDone.toString(), pal.accent)
             if (habits.any { it.avoid }) {
                 SettingRow(Ic.Check, l("Days without slipping", "Giorni senza cedere"), cleanDays.toString(), pal.accent)
@@ -237,6 +235,9 @@ fun SettingsScreen(vm: MainVM, requestNotif: () -> Unit) {
             .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 40.dp)
     ) {
         ScreenTitle(l("Settings", "Impostazioni"))
+
+        ProfileSection(vm)
+        Spacer(Modifier.height(14.dp))
 
         SurfaceCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -276,8 +277,8 @@ fun SettingsScreen(vm: MainVM, requestNotif: () -> Unit) {
                 }
                 Tx(
                     l(
-                        "If a habit isn't completed you get a reminder at the time set for it (default: 10:00 morning, 17:00 afternoon, 21:00 evening, 00:00 night, 20:00 all day).",
-                        "Se un'abitudine non è completata ricevi un promemoria all'orario scelto per lei (predefiniti: 10:00 mattina, 17:00 pomeriggio, 21:00 sera, mezzanotte notte, 20:00 tutto il giorno)."
+                        "You get a notification when each habit starts and, if it isn't completed, another one before it ends (as many minutes before as the habit takes). \"Never\" habits get an encouraging message at their set time.",
+                        "Ricevi un avviso all'inizio di ogni abitudine e, se non è completata, un secondo avviso prima della fine (tanti minuti prima quanti ne richiede l'abitudine). Le abitudini «Mai» ricevono un messaggio di incoraggiamento all'orario scelto."
                     ),
                     13.sp, color = pal.muted
                 )

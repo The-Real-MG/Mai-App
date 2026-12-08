@@ -17,8 +17,9 @@ import java.time.LocalDate
 /**
  * Un'abitudine periodica.
  * days  = maschera dei giorni attivi (bit 0 = lunedi' ... bit 6 = domenica)
- * slot  = 0 mattina, 1 pomeriggio, 2 sera, 3 notte
- * log   = giorno (epochDay) -> quante volte e' stata fatta quel giorno
+ * startMin / endMin = inizio e fine (minuti dalla mezzanotte). Per le abitudini "Mai" startMin e' l'ora del messaggio.
+ * rewardEvery = ogni quanti completamenti arriva 1 gettone premio (0 = nessuno); awarded = gettoni gia' dati
+ * log   = giorno (epochDay) -> quante volte e' stata fatta quel giorno (per "Mai": quanti cedimenti)
  */
 data class Habit(
     val id: Long,
@@ -26,16 +27,17 @@ data class Habit(
     val icon: Int,
     val color: Int,
     val minutes: Int,
-    val slot: Int,
     val target: Int,
     val days: Int,
     val created: Long,
     val log: Map<Long, Int> = emptyMap(),
     val timer: Boolean = false,
-    /** Minuti dalla mezzanotte dell'ora della notifica; -1 = quella predefinita dello slot. */
-    val notifyAt: Int = -1,
     /** 0 = da completare, 1 = "Mai" (da evitare): in questo caso il log conta i cedimenti. */
-    val type: Int = 0
+    val type: Int = 0,
+    val startMin: Int = 9 * 60,
+    val endMin: Int = 10 * 60,
+    val rewardEvery: Int = 0,
+    val awarded: Int = 0
 )
 
 val Habit.avoid: Boolean get() = type == 1
@@ -43,19 +45,18 @@ val Habit.avoid: Boolean get() = type == 1
 /** Il timer e' attivo solo per abitudini semplici (obiettivo 1) con una durata. */
 val Habit.useTimer: Boolean get() = timer && target == 1 && minutes > 0
 
-/** Orario predefinito della notifica (minuti dalla mezzanotte): 0 mattina, 1 pomeriggio, 2 sera, 3 notte, 4 tutto il giorno. */
-fun defaultNotifyMinutes(slot: Int): Int = when (slot) {
-    0 -> 10 * 60
-    1 -> 17 * 60
-    2 -> 21 * 60
-    3 -> 0
-    else -> 20 * 60
+/**
+ * Minuto del secondo avviso: X minuti prima della fine, con X = minuti richiesti per completarla.
+ * Nessun secondo avviso per le abitudini "Mai", ne' se cadrebbe prima o insieme all'inizio.
+ */
+fun Habit.lastCallMinutes(): Int? {
+    if (type == 1) return null
+    val m = endMin - minutes
+    return if (m > startMin) m else null
 }
 
-fun Habit.notifyMinutes(): Int = if (notifyAt >= 0) notifyAt else defaultNotifyMinutes(slot)
-
-/** Giorno da controllare quando arriva la notifica: per la notte dopo mezzanotte e' il giorno appena finito. */
-fun Habit.evalDay(today: Long): Long = if (slot == 3 && notifyMinutes() < 6 * 60) today - 1 else today
+/** Giorni in cui l'obiettivo e' stato raggiunto (per i gettoni premio). */
+fun Habit.doneDays(): Int = log.count { (_, v) -> v >= target }
 
 fun fmtHM(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 
@@ -144,8 +145,9 @@ private fun Habit.toJson(): JSONObject {
     for ((k, v) in log) lo.put(k.toString(), v)
     return JSONObject()
         .put("id", id).put("name", name).put("icon", icon).put("color", color)
-        .put("minutes", minutes).put("slot", slot).put("target", target)
-        .put("days", days).put("created", created).put("log", lo).put("timer", timer).put("notifyAt", notifyAt).put("type", type)
+        .put("minutes", minutes).put("target", target)
+        .put("days", days).put("created", created).put("log", lo).put("timer", timer).put("type", type)
+        .put("start", startMin).put("end", endMin).put("reward", rewardEvery).put("awarded", awarded)
 }
 
 private fun habitFrom(o: JSONObject): Habit {
@@ -158,20 +160,39 @@ private fun habitFrom(o: JSONObject): Habit {
             m[k.toLong()] = lo.getInt(k)
         }
     }
+    // Migrazione dalle vecchie fasce orarie (mattina, pomeriggio...) a inizio/fine
+    val type = o.optInt("type", 0)
+    val oldSlot = o.optInt("slot", 0)
+    val oldNotify = o.optInt("notifyAt", -1)
+    val defStart = when {
+        oldNotify >= 0 -> oldNotify
+        type == 1 -> 20 * 60
+        else -> when (oldSlot) {
+            0 -> 8 * 60
+            1 -> 14 * 60
+            2 -> 19 * 60
+            3 -> 22 * 60
+            else -> 9 * 60
+        }
+    }
+    val start = o.optInt("start", defStart).coerceIn(0, 1438)
+    val end = o.optInt("end", minOf(start + 60, 1439)).coerceIn(start + 1, 1439)
     return Habit(
         id = o.getLong("id"),
         name = o.getString("name"),
         icon = o.optInt("icon", 0),
         color = o.optInt("color", 0),
         minutes = o.optInt("minutes", 0),
-        slot = o.optInt("slot", 0),
         target = o.optInt("target", 1).coerceAtLeast(1),
         days = o.optInt("days", 127),
         created = o.optLong("created", LocalDate.now().toEpochDay()),
         log = m,
         timer = o.optBoolean("timer", false),
-        notifyAt = o.optInt("notifyAt", -1),
-        type = o.optInt("type", 0)
+        type = type,
+        startMin = start,
+        endMin = end,
+        rewardEvery = o.optInt("reward", 0),
+        awarded = o.optInt("awarded", 0)
     )
 }
 
@@ -186,6 +207,12 @@ fun loadHabits(sp: SharedPreferences): List<Habit> {
     }
     return out
 }
+
+/** Premio del negozio, inserito a mano: nome e valore in gettoni. */
+data class Reward(val id: Long, val name: String, val cost: Int)
+
+/** Acquisto fatto nel negozio. */
+data class Purchase(val name: String, val cost: Int, val at: Long)
 
 class MainVM(app: Application) : AndroidViewModel(app) {
     private val sp = app.getSharedPreferences("mai_app", Context.MODE_PRIVATE)
@@ -213,6 +240,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var slipHabit by mutableLongStateOf(-1L)
     var slipDay by mutableLongStateOf(0L)
 
+    // Gettoni premio e negozio
+    val rewards = mutableStateListOf<Reward>()
+    val purchases = mutableStateListOf<Purchase>()
+    var tokens by mutableIntStateOf(sp.getInt("tokens", 0))
+    var rewardEvent by mutableIntStateOf(0) // gettoni appena guadagnati (per l'avviso a schermo)
+
     // Timer di completamento (un solo timer alla volta)
     var timerHabit by mutableLongStateOf(sp.getLong("t_habit", -1L))
     var timerDay by mutableLongStateOf(sp.getLong("t_day", 0L))
@@ -224,6 +257,20 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     init {
         habits.addAll(loadHabits(sp))
+        try {
+            val a = JSONArray(sp.getString("rewards", "[]") ?: "[]")
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                rewards.add(Reward(o.getLong("id"), o.getString("name"), o.getInt("cost")))
+            }
+            val p = JSONArray(sp.getString("purchases", "[]") ?: "[]")
+            for (i in 0 until p.length()) {
+                val o = p.getJSONObject(i)
+                purchases.add(Purchase(o.getString("name"), o.getInt("cost"), o.getLong("at")))
+            }
+        } catch (e: Exception) {
+            // dati del negozio illeggibili: si riparte da vuoto
+        }
         if (timerHabit != -1L && habits.none { it.id == timerHabit }) {
             timerHabit = -1L
             timerRunning = false
@@ -252,6 +299,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         val nl = HashMap(habits[i].log)
         if (next == 0) nl.remove(day) else nl[day] = next
         habits[i] = habits[i].copy(log = nl)
+        checkReward(i)
         persist()
     }
 
@@ -308,6 +356,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         val nl = HashMap(habits[i].log)
         nl[day] = habits[i].target
         habits[i] = habits[i].copy(log = nl)
+        checkReward(i)
         persist()
     }
 
@@ -420,6 +469,61 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         closeSlip()
     }
 
+    /** Ogni `rewardEvery` completamenti arriva 1 gettone. I gettoni gia' dati non si tolgono mai. */
+    private fun checkReward(i: Int) {
+        val h = habits[i]
+        if (h.avoid || h.rewardEvery <= 0) return
+        val should = h.doneDays() / h.rewardEvery
+        if (should > h.awarded) {
+            val gain = should - h.awarded
+            habits[i] = h.copy(awarded = should)
+            tokens += gain
+            saveTokens()
+            rewardEvent = gain
+        }
+    }
+
+    private fun saveTokens() {
+        sp.edit().putInt("tokens", tokens).apply()
+    }
+
+    private fun persistRewards() {
+        val a = JSONArray()
+        for (r in rewards) a.put(JSONObject().put("id", r.id).put("name", r.name).put("cost", r.cost))
+        sp.edit().putString("rewards", a.toString()).apply()
+    }
+
+    private fun persistPurchases() {
+        val a = JSONArray()
+        for (p in purchases) a.put(JSONObject().put("name", p.name).put("cost", p.cost).put("at", p.at))
+        sp.edit().putString("purchases", a.toString()).apply()
+    }
+
+    /** Aggiunge un premio (id < 0) oppure modifica quello esistente. */
+    fun saveReward(id: Long, name: String, cost: Int) {
+        val rid = if (id >= 0) id else System.currentTimeMillis()
+        val r = Reward(rid, name.trim(), cost.coerceAtLeast(1))
+        val i = if (id >= 0) rewards.indexOfFirst { it.id == id } else -1
+        if (i >= 0) rewards[i] = r else rewards.add(r)
+        persistRewards()
+    }
+
+    fun deleteReward(id: Long) {
+        rewards.removeAll { it.id == id }
+        persistRewards()
+    }
+
+    /** Compra un premio se i gettoni bastano. */
+    fun buy(r: Reward): Boolean {
+        if (tokens < r.cost) return false
+        tokens -= r.cost
+        purchases.add(0, Purchase(r.name, r.cost, System.currentTimeMillis()))
+        while (purchases.size > 50) purchases.removeAt(purchases.size - 1)
+        saveTokens()
+        persistPurchases()
+        return true
+    }
+
     private fun reschedule() {
         Reminders.rescheduleAll(getApplication<Application>())
     }
@@ -457,7 +561,10 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         timerClear()
         habits.clear()
         userName = ""
-        sp.edit().remove("habits").remove("name").apply()
+        tokens = 0
+        rewards.clear()
+        purchases.clear()
+        sp.edit().remove("habits").remove("name").remove("tokens").remove("rewards").remove("purchases").apply()
         reschedule()
     }
 }

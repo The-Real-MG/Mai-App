@@ -17,9 +17,11 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Promemoria: se un'abitudine non e' stata completata, una notifica all'orario
- * scelto per quell'abitudine (se non scelto: mattina 10:00, pomeriggio 17:00, sera 21:00,
- * notte 00:00, tutto il giorno 20:00).
+ * Promemoria "a calendario":
+ *  - un avviso all'ora di INIZIO di ogni abitudine (se oggi e' un giorno attivo e non e' gia' completata);
+ *  - se non e' stata completata, un secondo avviso X minuti prima della FINE,
+ *    dove X sono i minuti richiesti per completarla;
+ *  - per le abitudini "Mai": un messaggio di incoraggiamento all'ora indicata, se non si e' ceduto.
  * Si programma un allarme per ogni orario diverso usato dalle abitudini.
  */
 object Reminders {
@@ -69,9 +71,14 @@ object Reminders {
             sp.edit().putString("sched", "").apply()
             return
         }
-        val times = loadHabits(sp).map { it.notifyMinutes() }.toSortedSet()
+        val times = sortedSetOf<Int>()
+        for (h in loadHabits(sp)) {
+            times.add(h.startMin)
+            val last = h.lastCallMinutes()
+            if (last != null) times.add(last)
+        }
         for (m in times) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(m), pending(ctx, m))
+            if (m in 0..1439) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime(m), pending(ctx, m))
         }
         sp.edit().putString("sched", times.joinToString(",")).apply()
     }
@@ -90,31 +97,43 @@ object Reminders {
     fun notifyMissing(ctx: Context, minutes: Int) {
         val sp = prefs(ctx)
         val today = LocalDate.now().toEpochDay()
-        val due = loadHabits(sp).filter { it.notifyMinutes() == minutes && it.applies(it.evalDay(today)) }
-        val missing = due.filter { !it.avoid && !it.isDone(it.evalDay(today)) }
-        val keeping = due.filter { it.avoid && it.isDone(it.evalDay(today)) }
-        if (missing.isEmpty() && keeping.isEmpty()) return
+        val active = loadHabits(sp).filter { it.applies(today) }
+        // Inizio: ora di cominciare (solo se non e' gia' fatta)
+        val starting = active.filter { !it.avoid && it.startMin == minutes && !it.isDone(today) }
+        // Ultimo avviso: X minuti prima della fine, se ancora da completare
+        val lastCall = active.filter { !it.avoid && it.lastCallMinutes() == minutes && !it.isDone(today) }
+        // "Mai": messaggio generale di incoraggiamento, solo se non si e' ceduto
+        val keeping = active.filter { it.avoid && it.startMin == minutes && it.isDone(today) }
+        if (starting.isEmpty() && lastCall.isEmpty() && keeping.isEmpty()) return
         val nm = NotificationManagerCompat.from(ctx)
         if (!nm.areNotificationsEnabled()) return
 
         val ita = isItalian(ctx)
         val lines = ArrayList<String>()
-        if (missing.isNotEmpty()) {
-            val names = missing.joinToString(", ") { it.name }
-            lines.add(
-                if (missing.size == 1) {
-                    (if (ita) "Non hai ancora completato: " else "You haven't completed yet: ") + names
-                } else {
-                    (if (ita) "Ti restano da completare: " else "Still to complete: ") + names
-                }
-            )
+        if (starting.isNotEmpty()) {
+            val names = starting.joinToString(", ") { it.name }
+            lines.add((if (ita) "È ora di: " else "Time for: ") + names)
+        }
+        if (lastCall.isNotEmpty()) {
+            if (lastCall.size == 1) {
+                val h = lastCall[0]
+                lines.add(
+                    if (ita) "Ultima occasione: «${h.name}» finisce alle ${fmtHM(h.endMin)}" +
+                        (if (h.minutes > 0) " (servono ${h.minutes} min)." else ".")
+                    else "Last chance: \"${h.name}\" ends at ${fmtHM(h.endMin)}" +
+                        (if (h.minutes > 0) " (${h.minutes} min needed)." else ".")
+                )
+            } else {
+                val names = lastCall.joinToString(", ") { it.name }
+                lines.add((if (ita) "Ultima occasione per: " else "Last chance for: ") + names)
+            }
         }
         if (keeping.isNotEmpty()) {
-            // Abitudini "Mai": messaggio generale di incoraggiamento, solo se non si e' ceduto
             val names = keeping.joinToString(", ") { it.name }
             lines.add((if (ita) "Continua così! Oggi stai evitando: " else "Keep it up! Today you're avoiding: ") + names)
         }
         val text = lines.joinToString("\n")
+
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -123,7 +142,7 @@ object Reminders {
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Mai App")
-            .setContentText(text)
+            .setContentText(lines[0])
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)

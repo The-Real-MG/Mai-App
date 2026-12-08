@@ -89,7 +89,7 @@ fun HomeScreen(vm: MainVM) {
     val sel = vm.selected
     val monday = sel - (LocalDate.ofEpochDay(sel).dayOfWeek.value - 1)
     val habits = vm.habits.toList()
-    val dayHabits = habits.filter { it.applies(sel) }.sortedBy { if (it.slot == 4) -1 else it.slot }
+    val dayHabits = habits.filter { it.applies(sel) }.sortedBy { it.startMin }
 
     Column(
         Modifier
@@ -106,7 +106,7 @@ fun HomeScreen(vm: MainVM) {
                     .clip(CircleShape)
                     .background(pal.accent.copy(alpha = 0.15f))
                     .border(2.dp, pal.card, CircleShape)
-                    .clickable { vm.tab = 2 },
+                    .clickable { vm.tab = 3 },
                 contentAlignment = Alignment.Center
             ) {
                 if (vm.userName.isBlank()) AppIcon(Ic.People, pal.accent, 28.dp)
@@ -117,7 +117,23 @@ fun HomeScreen(vm: MainVM) {
                 Tx(l("Welcome,", "Benvenuto,"), 18.sp, maxLines = 1)
                 Tx(if (vm.userName.isBlank()) l("friend!", "amico!") else vm.userName.trim() + "!", 24.sp, FontWeight.Bold, maxLines = 1)
             }
-            Tx(dateText(sel), 14.sp, FontWeight.Bold, align = TextAlign.End, modifier = Modifier.width(130.dp))
+            Column(Modifier.width(130.dp), horizontalAlignment = Alignment.End) {
+                Tx(dateText(sel), 14.sp, FontWeight.Bold, align = TextAlign.End)
+                Spacer(Modifier.height(6.dp))
+                // Saldo gettoni premio: tocca per aprire il Negozio
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(pal.accent.copy(alpha = 0.15f))
+                        .clickable { vm.tab = 2 }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppIcon(Ic.Coin, pal.accent, 16.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Tx(vm.tokens.toString(), 14.sp, FontWeight.Bold, pal.accent)
+                }
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -222,12 +238,13 @@ private fun HabitRow(vm: MainVM, h: Habit, day: Long, today: Long) {
     val color = HabitColors[h.color.coerceIn(0, HabitColors.size - 1)]
     val cnt = h.count(day)
     val done = h.isDone(day)
+    val range = fmtHM(h.startMin) + "-" + fmtHM(h.endMin)
     val baseSubtitle = if (h.avoid) {
-        if (cnt > 0) l("Slips: ", "Cedimenti: ") + cnt else l("Never", "Mai") + " | " + slotName(h.slot)
+        if (cnt > 0) l("Slips: ", "Cedimenti: ") + cnt else l("Never", "Mai")
     } else if (h.target > 1) {
-        l("Progress: ", "Progresso: ") + "$cnt/${h.target}"
+        l("Progress: ", "Progresso: ") + "$cnt/${h.target}" + " | " + range
     } else {
-        (if (h.minutes > 0) "${h.minutes} " + l("min", "minuti") + " | " else "") + slotName(h.slot)
+        range + (if (h.minutes > 0) " | ${h.minutes} min" else "")
     }
     val timing = vm.timerHabit == h.id && vm.timerDay == day && !done &&
         (vm.timerRunning || vm.timerPausedLeft < h.minutes * 60_000L)

@@ -2,7 +2,6 @@ package com.maiapp.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,10 +44,47 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import kotlin.math.roundToInt
+
+/** Orario a cursori: ora (0-23) e minuti (a passi di 5). */
+@Composable
+private fun TimeField(label: String, value: Int, onChange: (Int) -> Unit) {
+    val pal = LocalPal.current
+    val colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tx(label, 15.sp, FontWeight.SemiBold, pal.muted, Modifier.weight(1f))
+            Tx(fmtHM(value), 30.sp, FontWeight.Bold, pal.accent)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Tx(l("Hour", "Ora"), 12.sp, color = pal.muted)
+                Slider(
+                    value = (value / 60).toFloat(),
+                    onValueChange = { onChange(it.roundToInt() * 60 + value % 60) },
+                    valueRange = 0f..23f,
+                    steps = 22,
+                    colors = colors
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Tx(l("Minutes", "Minuti"), 12.sp, color = pal.muted)
+                Slider(
+                    value = (value % 60).toFloat(),
+                    onValueChange = { onChange((value / 60) * 60 + (it / 5f).roundToInt() * 5) },
+                    valueRange = 0f..55f,
+                    steps = 10,
+                    colors = colors
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun EditorScreen(vm: MainVM) {
@@ -58,14 +94,16 @@ fun EditorScreen(vm: MainVM) {
     var icon by remember { mutableIntStateOf(h0?.icon ?: 0) }
     var color by remember { mutableIntStateOf(h0?.color ?: 0) }
     var minutes by remember { mutableIntStateOf(h0?.minutes ?: 10) }
-    var slot by remember { mutableIntStateOf(h0?.slot ?: 0) }
     var target by remember { mutableIntStateOf(h0?.target ?: 1) }
     var days by remember { mutableIntStateOf(h0?.days ?: 127) }
     var timer by remember { mutableStateOf(h0?.timer ?: false) }
-    var notifyAt by remember { mutableIntStateOf(h0?.notifyAt ?: -1) }
     var avoid by remember { mutableStateOf(h0?.avoid ?: false) }
+    var startMin by remember { mutableIntStateOf(h0?.startMin ?: 9 * 60) }
+    var endMin by remember { mutableIntStateOf(h0?.endMin ?: 10 * 60) }
+    var reward by remember { mutableIntStateOf(h0?.rewardEvery ?: 7) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val canSave = name.isNotBlank() && days != 0
+    val timeOk = avoid || endMin > startMin
+    val canSave = name.isNotBlank() && days != 0 && timeOk
     val habitColor = HabitColors[color.coerceIn(0, HabitColors.size - 1)]
 
     Column(
@@ -104,12 +142,17 @@ fun EditorScreen(vm: MainVM) {
             if (h0 == null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(l("To complete", "Da completare"), !avoid, Modifier.weight(1f)) {
-                        avoid = false
-                        if (slot == 4) slot = 0
+                        if (avoid) {
+                            avoid = false
+                            startMin = 9 * 60
+                            endMin = 10 * 60
+                        }
                     }
                     Chip(l("Never (avoid)", "Mai (da evitare)"), avoid, Modifier.weight(1f)) {
-                        avoid = true
-                        slot = 4
+                        if (!avoid) {
+                            avoid = true
+                            startMin = 20 * 60
+                        }
                     }
                 }
             } else {
@@ -149,59 +192,37 @@ fun EditorScreen(vm: MainVM) {
                 }
             }
 
-            SectionLabel(l("Time of day", "Momento della giornata"))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 0..2) Chip(slotName(i), slot == i, Modifier.weight(1f), compact = true) { slot = i }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip(slotName(3), slot == 3, Modifier.weight(1f), compact = true) { slot = 3 }
-                Chip(slotName(4), slot == 4, Modifier.weight(2f), compact = true) { slot = 4 }
-            }
-
-            SectionLabel(l("Notification time", "Orario della notifica"))
-            val customTime = notifyAt >= 0
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(Ic.Bell, pal.muted, 22.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Tx(l("Custom time", "Orario personalizzato"), 16.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Tx(
-                            if (customTime) {
-                                if (avoid) (l("Message at ", "Messaggio alle ") + fmtHM(notifyAt)) else (l("Reminder at ", "Promemoria alle ") + fmtHM(notifyAt) + l(" if not completed.", " se non completata."))
-                            } else {
-                                l("Default: ", "Predefinito: ") + fmtHM(defaultNotifyMinutes(slot))
-                            },
-                            12.sp, color = pal.muted
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    AppSwitch(customTime) { on -> notifyAt = if (on) defaultNotifyMinutes(slot) else -1 }
+            // Orario "a calendario": inizio e fine
+            if (avoid) {
+                SectionLabel(l("Message time", "Orario del messaggio"))
+                TimeField(l("Encouragement at", "Messaggio di incoraggiamento alle"), startMin) { startMin = it }
+                Spacer(Modifier.height(6.dp))
+                Tx(
+                    l("You get a short message at this time, only if you haven't slipped today.", "Ricevi un breve messaggio a quest'ora, solo se oggi non hai ceduto."),
+                    12.sp, color = pal.muted
+                )
+            } else {
+                SectionLabel(l("Schedule", "Orario"))
+                TimeField(l("Start", "Inizio"), startMin) {
+                    startMin = it
+                    if (endMin <= it) endMin = minOf(it + maxOf(minutes, 30), 1439)
                 }
-                if (customTime) {
-                    Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                TimeField(l("End", "Fine"), endMin) { endMin = it }
+                Spacer(Modifier.height(6.dp))
+                val last = if (endMin - minutes > startMin) endMin - minutes else null
+                if (!timeOk) {
+                    Tx(l("The end must be after the start.", "La fine deve essere dopo l'inizio."), 12.sp, color = pal.negative)
+                } else {
                     Tx(
-                        fmtHM(notifyAt), 36.sp, FontWeight.Bold, pal.accent,
-                        modifier = Modifier.fillMaxWidth(),
-                        align = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Tx(l("Hour", "Ora"), 12.sp, color = pal.muted)
-                    Slider(
-                        value = (notifyAt / 60).toFloat(),
-                        onValueChange = { notifyAt = it.roundToInt() * 60 + notifyAt % 60 },
-                        valueRange = 0f..23f,
-                        steps = 22,
-                        colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track)
-                    )
-                    Tx(l("Minutes", "Minuti"), 12.sp, color = pal.muted)
-                    Slider(
-                        value = (notifyAt % 60).toFloat(),
-                        onValueChange = { notifyAt = (notifyAt / 60) * 60 + (it / 5f).roundToInt() * 5 },
-                        valueRange = 0f..55f,
-                        steps = 10,
-                        colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track)
+                        l("You'll be notified at ", "Ti avviso alle ") + fmtHM(startMin) +
+                            (if (last != null) {
+                                l(" and, if it's not completed, at ", " e, se non è completata, alle ") + fmtHM(last) +
+                                    (if (minutes > 0) l(" ($minutes min before the end).", " ($minutes min prima della fine).") else l(" (at the end).", " (alla fine)."))
+                            } else {
+                                "."
+                            }),
+                        12.sp, color = pal.muted
                     )
                 }
             }
@@ -215,69 +236,102 @@ fun EditorScreen(vm: MainVM) {
             }
 
             if (!avoid) {
-            SectionLabel(l("Daily goal (times)", "Obiettivo giornaliero (volte)"))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(pal.surface).clickable { if (target > 1) target-- },
-                    contentAlignment = Alignment.Center
-                ) { Tx("-", 22.sp, FontWeight.Bold) }
-                Tx(target.toString(), 24.sp, FontWeight.Bold, modifier = Modifier.width(64.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(pal.accent).clickable { if (target < 50) target++ },
-                    contentAlignment = Alignment.Center
-                ) { Tx("+", 22.sp, FontWeight.Bold, pal.onAccent) }
-            }
-            Spacer(Modifier.height(6.dp))
-            Tx(
-                l("1 = simple check. Use more for things like 8 glasses of water.", "1 = semplice spunta. Usa un numero maggiore per cose come 8 bicchieri d'acqua."),
-                13.sp, color = pal.muted
-            )
-
-            SectionLabel(l("Duration (minutes)", "Durata (minuti)"))
-            OutlinedTextField(
-                value = minutes.toString(),
-                onValueChange = { s -> minutes = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0 },
-                modifier = Modifier.width(140.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = appFieldColors()
-            )
-            Slider(
-                value = minutes.coerceIn(0, 180).toFloat(),
-                onValueChange = { minutes = (it / 5f).roundToInt() * 5 },
-                valueRange = 0f..180f,
-                colors = SliderDefaults.colors(
-                    thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track
+                SectionLabel(l("Daily goal (times)", "Obiettivo giornaliero (volte)"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(pal.surface).clickable { if (target > 1) target-- },
+                        contentAlignment = Alignment.Center
+                    ) { Tx("-", 22.sp, FontWeight.Bold) }
+                    Tx(target.toString(), 24.sp, FontWeight.Bold, modifier = Modifier.width(64.dp), align = TextAlign.Center)
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(pal.accent).clickable { if (target < 50) target++ },
+                        contentAlignment = Alignment.Center
+                    ) { Tx("+", 22.sp, FontWeight.Bold, pal.onAccent) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Tx(
+                    l("1 = simple check. Use more for things like 8 glasses of water.", "1 = semplice spunta. Usa un numero maggiore per cose come 8 bicchieri d'acqua."),
+                    13.sp, color = pal.muted
                 )
-            )
 
-            SectionLabel("Timer")
-            val timerOk = target == 1 && minutes > 0
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppIcon(Ic.Timer, pal.muted, 22.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Tx(l("Complete with a timer", "Completa con timer"), 16.sp)
-                    Spacer(Modifier.height(2.dp))
+                SectionLabel(l("Duration (minutes)", "Durata (minuti)"))
+                OutlinedTextField(
+                    value = minutes.toString(),
+                    onValueChange = { s -> minutes = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0 },
+                    modifier = Modifier.width(140.dp),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = appFieldColors()
+                )
+                Slider(
+                    value = minutes.coerceIn(0, 180).toFloat(),
+                    onValueChange = { minutes = (it / 5f).roundToInt() * 5 },
+                    valueRange = 0f..180f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.track
+                    )
+                )
+
+                SectionLabel("Timer")
+                val timerOk = target == 1 && minutes > 0
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppIcon(Ic.Timer, pal.muted, 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Tx(l("Complete with a timer", "Completa con timer"), 16.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Tx(
+                            if (timerOk) l(
+                                "Tapping the check starts a countdown of the set duration. Skip Timer marks it done right away.",
+                                "Toccando la spunta parte il conto alla rovescia della durata impostata. Skip Timer la segna subito come completata."
+                            ) else l(
+                                "Needs a duration above 0 and a daily goal of 1.",
+                                "Richiede una durata maggiore di 0 e obiettivo giornaliero 1."
+                            ),
+                            12.sp, color = pal.muted
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    AppSwitch(timer && timerOk, timerOk) { timer = it }
+                }
+
+                SectionLabel(l("Reward token", "Gettone premio"))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.surface).padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(Ic.Coin, pal.accent, 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Tx(l("Token every (days completed)", "Gettone ogni (giorni completati)"), 16.sp, modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = if (reward == 0) "" else reward.toString(),
+                            onValueChange = { s -> reward = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0 },
+                            modifier = Modifier.width(90.dp),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            placeholder = { Tx("0", 15.sp, color = pal.muted) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = appFieldColors()
+                        )
+                        Chip(l("Off", "No"), reward == 0, Modifier.weight(1f), compact = true) { reward = 0 }
+                        for (n in listOf(3, 7, 14, 30)) {
+                            Chip(n.toString(), reward == n, Modifier.weight(1f), compact = true) { reward = n }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Tx(
-                        if (timerOk) l(
-                            "Tapping the check starts a countdown of the set duration. Skip Timer marks it done right away.",
-                            "Toccando la spunta parte il conto alla rovescia della durata impostata. Skip Timer la segna subito come completata."
-                        ) else l(
-                            "Needs a duration above 0 and a daily goal of 1.",
-                            "Richiede una durata maggiore di 0 e obiettivo giornaliero 1."
-                        ),
+                        if (reward > 0) l(
+                            "Every $reward days you complete this habit you earn 1 reward token.",
+                            "Ogni $reward giorni in cui completi questa abitudine ricevi 1 gettone premio."
+                        ) else l("No tokens for this habit.", "Nessun gettone per questa abitudine."),
                         12.sp, color = pal.muted
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                AppSwitch(timer && timerOk, timerOk) { timer = it }
-            }
-
             }
 
             if (h0 != null) {
@@ -304,18 +358,28 @@ fun EditorScreen(vm: MainVM) {
             ) { Tx(l("Discard", "Annulla"), 16.sp, FontWeight.SemiBold) }
             Button(
                 onClick = {
-                    vm.saveHabit(
-                        Habit(
-                            id = h0?.id ?: System.currentTimeMillis(),
-                            name = name.trim(), icon = icon, color = color, minutes = if (avoid) 0 else minutes,
-                            slot = slot, target = if (avoid) 1 else target, days = days,
-                            created = h0?.created ?: LocalDate.now().toEpochDay(),
-                            log = h0?.log ?: emptyMap(),
-                            timer = !avoid && timer && target == 1 && minutes > 0,
-                            notifyAt = notifyAt,
-                            type = if (avoid) 1 else 0
-                        )
+                    val base = Habit(
+                        id = h0?.id ?: System.currentTimeMillis(),
+                        name = name.trim(), icon = icon, color = color,
+                        minutes = if (avoid) 0 else minutes,
+                        target = if (avoid) 1 else target,
+                        days = days,
+                        created = h0?.created ?: LocalDate.now().toEpochDay(),
+                        log = h0?.log ?: emptyMap(),
+                        timer = !avoid && timer && target == 1 && minutes > 0,
+                        type = if (avoid) 1 else 0,
+                        startMin = startMin,
+                        endMin = if (avoid) startMin else endMin,
+                        rewardEvery = if (avoid) 0 else reward,
+                        awarded = h0?.awarded ?: 0
                     )
+                    // Se cambia "ogni quanti giorni", si riparte da qui: nessun gettone retroattivo.
+                    val fixed = if (h0 != null && h0.rewardEvery != base.rewardEvery) {
+                        base.copy(awarded = if (base.rewardEvery > 0) base.doneDays() / base.rewardEvery else 0)
+                    } else {
+                        base
+                    }
+                    vm.saveHabit(fixed)
                     vm.closeEditor()
                 },
                 enabled = canSave,
@@ -334,7 +398,7 @@ fun EditorScreen(vm: MainVM) {
             onDismissRequest = { confirmDelete = false },
             containerColor = pal.card,
             title = { Tx(l("Delete this habit?", "Eliminare questa abitudine?"), 18.sp, FontWeight.Bold) },
-            text = { Tx(l("Its history will be removed too.", "Verrà eliminato anche il suo storico."), 15.sp, color = pal.muted) },
+            text = { Tx(l("Its history will be removed too. Reward tokens already earned are kept.", "Verrà eliminato anche il suo storico. I gettoni premio già guadagnati restano."), 15.sp, color = pal.muted) },
             confirmButton = {
                 TextButton(onClick = { vm.delete(h0.id); confirmDelete = false; vm.closeEditor() }) {
                     Tx(l("Delete", "Elimina"), 15.sp, FontWeight.SemiBold, pal.negative)

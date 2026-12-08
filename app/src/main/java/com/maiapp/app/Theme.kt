@@ -116,15 +116,6 @@ val MONTHS_EN = listOf(
 fun dayShort(i: Int): String = if (LocalItalian.current) DAYS_IT[i] else DAYS_EN[i]
 
 @Composable
-fun slotName(i: Int): String = when (i) {
-    0 -> l("Morning", "Mattina")
-    1 -> l("Afternoon", "Pomeriggio")
-    2 -> l("Evening", "Sera")
-    3 -> l("Night", "Notte")
-    else -> l("All day", "Tutto il giorno")
-}
-
-@Composable
 fun MaiTheme(pal: Palette, italian: Boolean, content: @Composable () -> Unit) {
     val dark = pal.dark
     val scheme = if (dark) {

@@ -51,6 +51,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -176,6 +178,15 @@ private fun MainScreen(vm: MainVM, requestNotif: () -> Unit) {
     BackHandler(enabled = vm.editorOpen || vm.tab != 0) {
         if (vm.editorOpen) vm.closeEditor() else vm.tab = 0
     }
+    // Avviso a schermo quando si guadagna un gettone premio
+    val earned = remember { mutableIntStateOf(1) }
+    LaunchedEffect(vm.rewardEvent) {
+        if (vm.rewardEvent > 0) {
+            earned.intValue = vm.rewardEvent
+            delay(3000)
+            vm.rewardEvent = 0
+        }
+    }
     // Fa avanzare il timer e lo chiude quando arriva a zero.
     LaunchedEffect(vm.timerRunning) {
         while (vm.timerRunning) {
@@ -199,7 +210,7 @@ private fun MainScreen(vm: MainVM, requestNotif: () -> Unit) {
                     when (t) {
                         0 -> HomeScreen(vm)
                         1 -> StatsScreen(vm)
-                        2 -> ProfileScreen(vm)
+                        2 -> StoreScreen(vm)
                         else -> SettingsScreen(vm, requestNotif)
                     }
                 }
@@ -226,6 +237,26 @@ private fun MainScreen(vm: MainVM, requestNotif: () -> Unit) {
             exit = slideOutVertically(tween(300)) { h -> h } + fadeOut(tween(200))
         ) { EditorScreen(vm) }
 
+        AnimatedVisibility(
+            visible = vm.rewardEvent > 0,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            enter = slideInVertically(tween(350, easing = swoosh)) { h -> -h } + fadeIn(tween(250)),
+            exit = slideOutVertically(tween(300)) { h -> -h } + fadeOut(tween(200))
+        ) {
+            Row(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(pal.text).padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIcon(Ic.Coin, pal.bg, 22.dp)
+                Spacer(Modifier.width(10.dp))
+                Tx(
+                    if (earned.intValue == 1) l("You earned a reward token!", "Hai guadagnato un gettone premio!")
+                    else l("You earned ${earned.intValue} reward tokens!", "Hai guadagnato ${earned.intValue} gettoni premio!"),
+                    15.sp, FontWeight.SemiBold, pal.bg
+                )
+            }
+        }
+
         if (vm.timerDialog) TimerDialog(vm)
         if (vm.slipHabit != -1L) SlipPanel(vm)
     }
@@ -244,7 +275,7 @@ private fun BottomBar(vm: MainVM) {
                     contentAlignment = Alignment.Center
                 ) { AppIcon(Ic.Plus, pal.onAccent, 26.dp, 2.4f) }
             }
-            NavItem(Ic.People, vm.tab == 2, Modifier.weight(1f)) { vm.tab = 2 }
+            NavItem(Ic.Store, vm.tab == 2, Modifier.weight(1f)) { vm.tab = 2 }
             NavItem(Ic.Settings, vm.tab == 3, Modifier.weight(1f)) { vm.tab = 3 }
         }
     }

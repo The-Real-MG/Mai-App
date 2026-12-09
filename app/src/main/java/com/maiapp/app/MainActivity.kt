@@ -88,7 +88,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppState.foreground = true
+        vm.syncFromStorage() // ricarica: il timer a app chiusa puo' aver completato un'abitudine
         vm.refreshRewards() // i giorni senza cedere maturano a fine giornata
+    }
+
+    override fun onPause() {
+        AppState.foreground = false
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

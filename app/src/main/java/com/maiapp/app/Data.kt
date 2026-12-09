@@ -228,6 +228,41 @@ data class Reward(val id: Long, val name: String, val cost: Int)
 /** Acquisto fatto nel negozio. */
 data class Purchase(val name: String, val cost: Int, val at: Long)
 
+/** Salva l'elenco delle abitudini (usato anche dal ricevitore, a app chiusa). */
+fun saveHabits(sp: SharedPreferences, list: List<Habit>) {
+    val arr = JSONArray()
+    for (h in list) arr.put(h.toJson())
+    sp.edit().putString("habits", arr.toString()).apply()
+}
+
+/**
+ * Segna come completata un'abitudine direttamente nei dati salvati e assegna l'eventuale gettone premio.
+ * Serve quando il timer finisce con l'app chiusa. Ritorna i gettoni guadagnati.
+ */
+fun completeInStorage(sp: SharedPreferences, id: Long, day: Long): Int {
+    val list = ArrayList(loadHabits(sp))
+    val i = list.indexOfFirst { it.id == id }
+    if (i < 0) return 0
+    var h = list[i]
+    if (!h.isDone(day)) {
+        val nl = HashMap(h.log)
+        nl[day] = h.target
+        h = h.copy(log = nl)
+    }
+    var gain = 0
+    if (h.rewardEvery > 0) {
+        val should = h.rewardCount(LocalDate.now().toEpochDay()) / h.rewardEvery
+        if (should > h.awarded) {
+            gain = should - h.awarded
+            h = h.copy(awarded = should)
+        }
+    }
+    list[i] = h
+    saveHabits(sp, list)
+    if (gain > 0) sp.edit().putInt("tokens", sp.getInt("tokens", 0) + gain).apply()
+    return gain
+}
+
 class MainVM(app: Application) : AndroidViewModel(app) {
     private val sp = app.getSharedPreferences("mai_app", Context.MODE_PRIVATE)
 
@@ -411,6 +446,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         timerEnd = tick + timerPausedLeft
         timerRunning = true
         saveTimer()
+        // Allarme per avvisare e completare anche se l'app e' chiusa
+        Reminders.scheduleTimer(getApplication<Application>(), timerHabit, timerDay, timerEnd)
     }
 
     fun timerPause() {
@@ -418,6 +455,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         timerPausedLeft = maxOf(0L, timerEnd - tick)
         timerRunning = false
         saveTimer()
+        Reminders.cancelTimer(getApplication<Application>())
     }
 
     fun timerReset() {
@@ -425,6 +463,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         timerRunning = false
         timerPausedLeft = h.minutes * 60_000L
         saveTimer()
+        Reminders.cancelTimer(getApplication<Application>())
     }
 
     /** Timer finito oppure "Skip Timer": l'abitudine risulta completata. */
@@ -440,6 +479,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         timerPausedLeft = 0L
         timerDialog = false
         saveTimer()
+        Reminders.cancelTimer(getApplication<Application>())
     }
 
     fun timerClose() {
@@ -448,9 +488,24 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     /** Chiamata di continuo mentre il timer gira: aggiorna l'ora e lo chiude se e' finito. */
     fun timerCheck() {
-        if (!timerRunning) return
+        // A app in background se ne occupa l'allarme (vedi Reminders.onTimerFinished)
+        if (!timerRunning || !AppState.foreground) return
         tick = System.currentTimeMillis()
         if (timerEnd <= tick) timerFinish()
+    }
+
+    /** Ricarica i dati salvati: serve se qualcosa (es. il timer a app chiusa) li ha cambiati. */
+    fun syncFromStorage() {
+        val fresh = loadHabits(sp)
+        habits.clear()
+        habits.addAll(fresh)
+        tokens = sp.getInt("tokens", 0)
+        timerHabit = sp.getLong("t_habit", -1L)
+        timerDay = sp.getLong("t_day", 0L)
+        timerEnd = sp.getLong("t_end", 0L)
+        timerPausedLeft = sp.getLong("t_left", 0L)
+        timerRunning = sp.getBoolean("t_run", false)
+        if (timerHabit == -1L) timerDialog = false
     }
 
     fun slipHabitObj(): Habit? = habits.firstOrNull { it.id == slipHabit }
